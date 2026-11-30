@@ -166,6 +166,7 @@ function renderDiv(now) {
   if (!(auto || NAV.showDiv)) { card.style.display = 'none'; return; }
   card.style.display = 'block';
   card.classList.toggle('alert', auto);
+  $('divMap').style.display = 'none';
   const list = $('divList'), hdr = $('divHdr');
   const ref = refPosition(now);
   if (!ref) { hdr.textContent = ''; list.innerHTML = '<div class="note">No position yet.</div>'; return; }
@@ -183,12 +184,12 @@ function renderDiv(now) {
   const tas = tasFor('cruise', altFt);
   const w = NAV.wind;
   const mv = cfg.magVar != null && !isNaN(cfg.magVar) ? cfg.magVar : null;
-  list.innerHTML = rows.map(r => {
+  list.innerHTML = rows.map((r, i) => {
     const st = steer(r.brg, tas, w);
     const hdg = st ? st.hdg : r.brg, gs = st ? st.gs : tas;
     const mins = r.nm / gs * 60;
     const magTxt = mv != null ? ` / ${p3(hdg - mv)}°M` : '';
-    return `<div class="dv"><div class="dh"><b>${esc(r.f.id || '')}</b> ${esc(r.f.n)}</div>` +
+    return `<div class="dv"><div class="dh">${i + 1}. <b>${esc(r.f.id || '')}</b> ${esc(r.f.n)}</div>` +
       `<div class="dd">${r.nm.toFixed(1)} nm · bearing ${p3(r.brg)}°T · <b>steer ${p3(hdg)}°T${magTxt}</b> · ~${Math.max(1, Math.round(mins))} min` +
       `${r.f.e != null && r.f.e !== '' ? ' · elev ' + esc(r.f.e) + ' ft' : ''}</div></div>`;
   }).join('') +
@@ -196,6 +197,7 @@ function renderDiv(now) {
       ? `Wind used: ${p3(w.from)}° / ${Math.round(w.spd)} kt (${w.conf}${S.level >= 2 ? ', frozen at ' + ageStr((now - w.at) / 1000) + ' old' : ''}, ±${cfg.cruiseTol} kt). `
       : 'No wind estimate yet: assuming calm, so headings are unadjusted. '}` +
     `Steer uses cruise TAS ${Math.round(tas)} kt. Check each field's status, runway and PPR before use.</div>`;
+  drawDivMap(ref, rows, now);
 }
 
 function renderWind(now) {
@@ -236,6 +238,7 @@ function saveFields() {
 function fieldInfo(msg) {
   $('fCount').textContent = `${FIELDS.length} airfield${FIELDS.length === 1 ? '' : 's'} stored on this device`;
   if (msg != null) $('fMsg').textContent = msg;
+  renderFieldList();
 }
 
 function parseCSV(t) {
@@ -305,18 +308,195 @@ async function importFile(file) {
   }
 }
 
+// ---------- coordinates ----------
+// Accepts 52.1234, -1.2345, 1.2345 W, W 001 14.2, 52 07.4 N, 52-07-24 etc. Returns NaN if not understood.
+function parseCoord(str, isLat) {
+  if (str == null) return NaN;
+  let s = String(str).trim().toUpperCase().replace(/[−–—]/g, '-').replace(/,/g, '.');
+  if (!s) return NaN;
+  let neg = false;
+  const hm = s.match(/[NSEW]/g);
+  if (hm) {
+    if (hm.length > 1) return NaN;
+    const h = hm[0];
+    if (isLat ? (h === 'E' || h === 'W') : (h === 'N' || h === 'S')) return NaN;
+    neg = h === 'S' || h === 'W';
+    s = s.replace(/[NSEW]/g, ' ');
+  }
+  if (/^\s*-/.test(s)) neg = true;
+  if (s.replace(/[\d.\s°'"′″-]/g, '')) return NaN;
+  const nums = s.replace(/[°'"′″]/g, ' ').match(/\d+(?:\.\d+)?|\.\d+/g) || [];
+  if (!nums.length || nums.length > 3) return NaN;
+  if (nums.length > 1 && nums.slice(1).some(x => parseFloat(x) >= 60)) return NaN;
+  let v = 0;
+  nums.forEach((x, i) => { v += parseFloat(x) / Math.pow(60, i); });
+  if (neg) v = -v;
+  return Math.abs(v) <= (isLat ? 90 : 180) ? v : NaN;
+}
+
+let FEDIT = null;
+function clearForm() {
+  ['fName', 'fId', 'fLat', 'fLon', 'fElev'].forEach(i => { $(i).value = ''; });
+  FEDIT = null;
+  $('fAdd').textContent = 'Add airfield';
+  $('fCancel').style.display = 'none';
+  $('fFormTitle').textContent = 'Add an airfield';
+}
+
 function addField() {
   const n = $('fName').value.trim(), id = $('fId').value.trim();
-  const lat = parseFloat($('fLat').value), lon = parseFloat($('fLon').value);
-  if (!n || isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-    fieldInfo('Enter a name plus latitude and longitude in decimal degrees (e.g. 52.1234 and -1.2345).');
+  const lat = parseCoord($('fLat').value, true), lon = parseCoord($('fLon').value, false);
+  const et = $('fElev').value.trim();
+  let e = '';
+  if (!n) { fieldInfo('Please enter a name.'); return; }
+  if (isNaN(lat)) { fieldInfo('Latitude not understood. Use e.g. 52.1234 (negative for south) or 52 07.4 N.'); return; }
+  if (isNaN(lon)) { fieldInfo('Longitude not understood. Use e.g. -1.2345 (negative for west) or 1.2345 W.'); return; }
+  if (et !== '') {
+    const ev = parseFloat(et.replace(/[−–]/g, '-').replace(',', '.'));
+    if (isNaN(ev) || ev < -1500 || ev > 30000) { fieldInfo('Elevation should be a number of feet (or leave it blank).'); return; }
+    e = Math.round(ev);
+  }
+  const editing = !!FEDIT;
+  if (FEDIT) Object.assign(FEDIT, { n, id, lat, lon, e, m: 1 });
+  else FIELDS.push({ n, id, lat, lon, e, m: 1 });
+  const ok = saveFields();
+  clearForm();
+  fieldInfo((editing ? 'Saved changes to ' : 'Added ') + n + (ok ? '.' : ', but this browser would not store it.'));
+}
+
+function fieldsMatching() {
+  const q = $('fSearch').value.trim().toLowerCase();
+  const rows = q ? FIELDS.filter(f => (f.n || '').toLowerCase().includes(q) || (f.id || '').toLowerCase().includes(q))
+    : FIELDS.filter(f => f.m);
+  return { rows: rows.slice(0, 25), total: rows.length, q };
+}
+
+function renderFieldList() {
+  const { rows, total, q } = fieldsMatching();
+  const el = $('fResults');
+  if (!rows.length) {
+    el.innerHTML = `<div class="note">${q ? 'No matches.' : 'Type in the search box to find an airfield to edit or delete. Airfields you add by hand are listed here.'}</div>`;
     return;
   }
-  FIELDS.push({ n, id, lat, lon, e: '', m: 1 });
-  saveFields();
-  ['fName', 'fId', 'fLat', 'fLon'].forEach(i => { $(i).value = ''; });
-  fieldInfo(`Added ${n}.`);
+  el.innerHTML = rows.map(f => {
+    const i = FIELDS.indexOf(f);
+    return `<div class="tk"><div class="tn">${esc(f.id ? f.id + ' · ' : '')}${esc(f.n)}${f.m ? ' <span class="note">(added or edited by you)</span>' : ''}</div>` +
+      `<div class="td">${f.lat.toFixed(4)}, ${f.lon.toFixed(4)}${f.e !== '' && f.e != null ? ' · elev ' + esc(f.e) + ' ft' : ''}</div>` +
+      `<div class="tb"><button class="sec mini" data-act="edit" data-i="${i}">Edit</button>` +
+      `<button class="sec mini stop" data-act="del" data-i="${i}">Delete</button></div></div>`;
+  }).join('') + (total > rows.length ? `<div class="note">Showing ${rows.length} of ${total}. Type more of the name to narrow it down.</div>` : '');
 }
+
+// ---------- north-up map ----------
+function niceRange(x) {
+  for (const s of [5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200]) if (s >= x) return s;
+  return Math.ceil(x / 50) * 50;
+}
+const fmtNm = v => Number.isInteger(v) ? String(v) : v.toFixed(1);
+
+function drawDivMap(ref, rows, now) {
+  const cv = $('divMap');
+  cv.style.display = 'block';
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.setLineDash([]);
+  const sel = parseFloat(cfg.mapRange);
+  const far = rows.length ? Math.max(...rows.map(r => r.nm)) : 10;
+  const R = !isNaN(sel) ? sel : niceRange(far * 1.12);
+  const cx = w / 2, cy = h / 2, rr = Math.min(w, h) / 2 - 26, k = rr / R;
+  g.fillStyle = '#0e1626'; g.fillRect(0, 0, w, h);
+
+  // range rings
+  g.lineWidth = 1; g.strokeStyle = '#2b3a58'; g.fillStyle = '#6f82a8';
+  g.font = '11px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  [R / 2, R].forEach(rn => {
+    g.setLineDash(rn === R ? [] : [4, 4]);
+    g.beginPath(); g.arc(cx, cy, rn * k, 0, 2 * Math.PI); g.stroke();
+    g.fillText(fmtNm(rn) + ' nm', cx + rn * k * Math.SQRT1_2 + 3, cy + rn * k * Math.SQRT1_2 + 9);
+  });
+  g.setLineDash([]);
+  g.strokeStyle = '#1c2840';
+  g.beginPath(); g.moveTo(cx, cy - rr); g.lineTo(cx, cy + rr); g.moveTo(cx - rr, cy); g.lineTo(cx + rr, cy); g.stroke();
+  g.textAlign = 'center';
+  g.fillStyle = '#e8eefc'; g.font = 'bold 14px system-ui,sans-serif'; g.fillText('N', cx, cy - rr - 13);
+  g.fillStyle = '#6f82a8'; g.font = '11px system-ui,sans-serif';
+  g.fillText('S', cx, cy + rr + 13); g.fillText('E', cx + rr + 13, cy); g.fillText('W', cx - rr - 13, cy);
+
+  // recent track (last 20 min), clipped to the outer ring
+  const ck = Math.cos(rad(ref.lat));
+  const px = lon => cx + (lon - ref.lon) * 60 * ck * k, py = lat => cy - (lat - ref.lat) * 60 * k;
+  const tr = S.track.filter(p => now - p[0] <= 1200000);
+  if (tr.length > 1) {
+    g.save();
+    g.beginPath(); g.arc(cx, cy, rr + 6, 0, 2 * Math.PI); g.clip();
+    const step = Math.max(1, Math.floor(tr.length / 200));
+    g.strokeStyle = 'rgba(106,169,255,.75)'; g.lineWidth = 2; g.beginPath();
+    for (let i = 0; i < tr.length; i += step) { const x = px(tr[i][2]), y = py(tr[i][1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+    const lp = tr[tr.length - 1];
+    g.lineTo(px(lp[2]), py(lp[1]));
+    g.stroke();
+    if (ref.est) {   // dashed link from last real fix to estimated position
+      g.setLineDash([3, 4]); g.strokeStyle = '#e8590c'; g.beginPath(); g.moveTo(px(lp[2]), py(lp[1])); g.lineTo(cx, cy); g.stroke(); g.setLineDash([]);
+    }
+    g.restore();
+  }
+
+  // airfields
+  const placed = []; let off = 0;
+  g.font = 'bold 12px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
+  rows.forEach((r, i) => {
+    if (r.nm > R) { off++; return; }
+    const x = cx + r.nm * Math.sin(rad(r.brg)) * k, y = cy - r.nm * Math.cos(rad(r.brg)) * k;
+    const col = i === 0 ? '#7CFC9A' : '#ffd166';
+    if (i === 0) {
+      g.strokeStyle = 'rgba(124,252,154,.55)'; g.lineWidth = 1.5; g.setLineDash([5, 4]);
+      g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
+    }
+    g.fillStyle = col; g.beginPath(); g.arc(x, y, 5, 0, 2 * Math.PI); g.fill();
+    const t = `${i + 1} ${r.f.id || String(r.f.n).slice(0, 10)} ${r.nm.toFixed(0)}nm`;
+    const tw = g.measureText(t).width;
+    const cands = [[x + 8, y - 7], [x - 8 - tw, y - 7], [x - tw / 2, y - 24], [x - tw / 2, y + 9]];
+    let pick = cands[0];
+    for (const c of cands) {
+      const bx = { l: c[0], t: c[1], r: c[0] + tw, b: c[1] + 14 };
+      if (bx.l < 2 || bx.r > w - 2 || bx.t < 2 || bx.b > h - 2) continue;
+      if (placed.some(p => bx.l < p.r && bx.r > p.l && bx.t < p.b && bx.b > p.t)) continue;
+      pick = c; break;
+    }
+    placed.push({ l: pick[0], t: pick[1], r: pick[0] + tw, b: pick[1] + 14 });
+    g.fillStyle = col; g.fillText(t, pick[0], pick[1]);
+  });
+
+  // aircraft
+  const l = S.last;
+  const hd = l && l.hdg != null && !isNaN(l.hdg) && l.spd > 2 ? l.hdg : null;
+  g.save(); g.translate(cx, cy); g.fillStyle = '#fff';
+  g.beginPath();
+  if (hd != null) { g.rotate(rad(hd)); g.moveTo(0, -10); g.lineTo(6, 7); g.lineTo(0, 3); g.lineTo(-6, 7); g.closePath(); }
+  else g.arc(0, 0, 5, 0, 2 * Math.PI);
+  g.fill(); g.restore();
+  g.font = '11px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillStyle = ref.est ? '#ff9a5c' : '#8fa0c0';
+  g.fillText(ref.est ? 'est. position' : 'last fix', cx + 10, cy + 14);
+
+  // wind arrow (towards the direction the wind blows)
+  if (NAV.wind) {
+    g.save(); g.translate(w - 34, 36); g.rotate(rad(NAV.wind.from + 180));
+    g.strokeStyle = '#8fd0ff'; g.fillStyle = '#8fd0ff'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(0, 14); g.lineTo(0, -10); g.stroke();
+    g.beginPath(); g.moveTo(0, -18); g.lineTo(6, -7); g.lineTo(-6, -7); g.closePath(); g.fill();
+    g.restore();
+    g.fillStyle = '#8fd0ff'; g.textAlign = 'center'; g.textBaseline = 'top';
+    g.fillText(`${p3(NAV.wind.from)}/${Math.round(NAV.wind.spd)}`, w - 34, 56);
+  }
+  g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = '#6f82a8';
+  g.fillText('NORTH UP', 8, 8);
+  if (off) { g.textBaseline = 'bottom'; g.fillText(`+${off} beyond ${R} nm`, 8, h - 6); }
+}
+
 
 // ---------- wiring ----------
 $('btnDiv').addEventListener('click', () => { NAV.showDiv = !NAV.showDiv; navRender(); });
@@ -327,6 +507,34 @@ $('selPhase').addEventListener('change', e => {
 });
 $('fileIn').addEventListener('change', e => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; });
 $('fAdd').addEventListener('click', addField);
+$('fCancel').addEventListener('click', () => { clearForm(); fieldInfo('Edit cancelled.'); });
+$('fSearch').addEventListener('input', renderFieldList);
+$('fUse').addEventListener('click', () => {
+  if (!S.last) { fieldInfo('No GPS position yet: start monitoring first.'); return; }
+  $('fLat').value = S.last.lat.toFixed(5);
+  $('fLon').value = S.last.lon.toFixed(5);
+  if (S.last.alt != null) $('fElev').value = Math.round(S.last.alt * FT);
+  fieldInfo('Filled in your current position. GPS altitude can be 50 ft or more out, so check the elevation.');
+});
+$('fResults').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const i = +b.dataset.i, f = FIELDS[i];
+  if (!f) return;
+  if (b.dataset.act === 'del') {
+    if (confirm(`Delete ${f.id ? f.id + ' ' : ''}${f.n}?`)) { FIELDS.splice(i, 1); saveFields(); fieldInfo('Deleted.'); }
+  } else {
+    FEDIT = f;
+    $('fName').value = f.n; $('fId').value = f.id || '';
+    $('fLat').value = f.lat; $('fLon').value = f.lon; $('fElev').value = f.e == null ? '' : f.e;
+    $('fAdd').textContent = 'Save changes';
+    $('fCancel').style.display = '';
+    $('fFormTitle').textContent = 'Editing ' + f.n;
+    $('fName').scrollIntoView({ block: 'center' });
+  }
+});
+$('mapRange').value = cfg.mapRange || 'auto';
+$('mapRange').addEventListener('change', e => { cfg.mapRange = e.target.value; saveCfg(); navRender(); });
 $('fClear').addEventListener('click', () => {
   if (confirm('Delete all stored airfields?')) { FIELDS = []; saveFields(); fieldInfo('All airfields removed.'); }
 });

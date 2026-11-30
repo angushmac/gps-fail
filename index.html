@@ -20,6 +20,7 @@
   body{padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));max-width:640px;margin:0 auto}
   header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
   h1{font-size:18px;margin:0;letter-spacing:.5px}
+  #bat{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--card);color:var(--dim);border:1px solid var(--line);margin-right:6px}
   #net{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--card);color:var(--dim);border:1px solid var(--line)}
   #status{border-radius:16px;padding:18px 16px;text-align:center;background:var(--idle);transition:background .3s}
   #status .big{font-size:40px;font-weight:800;letter-spacing:1px}
@@ -65,12 +66,20 @@
   .fld{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
   .fld input{width:100%}
   .fld button{grid-column:1/-1;padding:9px}
+  label.chk{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+  button.mini{flex:0 0 auto;padding:7px 12px;font-size:14px;font-weight:600}
+  .tk{padding:8px 0;border-bottom:1px solid var(--line)}
+  .tk .tn{font-weight:600;word-break:break-word}
+  .tk .td{font-size:13px;color:var(--dim)}
+  .tk .tb{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+  #divMap{width:100%;height:auto;aspect-ratio:1/1;max-height:640px;display:none;border-radius:10px;margin:6px 0}
+  input[type=search]{padding:7px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font:inherit;width:100%}
 </style>
 </head>
 <body>
 <header>
   <h1>GPS WATCH</h1>
-  <span id="net">online</span>
+  <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
 <div id="status"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start to begin monitoring</div></div>
@@ -95,6 +104,10 @@
 </div>
 
 <div class="card" id="divCard"><h2>Nearest airfields</h2>
+  <canvas id="divMap" aria-label="North-up map of nearby airfields"></canvas>
+  <div class="note">North up, aircraft at centre. Map range
+    <select id="mapRange"><option value="auto">auto</option><option value="10">10 nm</option><option value="25">25 nm</option>
+    <option value="50">50 nm</option><option value="100">100 nm</option><option value="150">150 nm</option></select></div>
   <div class="note" id="divHdr"></div>
   <div id="divList"></div>
 </div>
@@ -146,23 +159,47 @@
   <summary>Airfields</summary>
   <div class="note" id="fCount" style="margin-top:8px"></div>
   <div class="note" id="fMsg"></div>
-  <div class="note" style="margin-top:8px"><b>Import</b> a CSV (e.g. OurAirports <i>airports.csv</i>) or a JSON list of
-  {"name","id","lat","lon","elev"}. Do this while online or from a file on the device; it is stored for offline use.</div>
+  <div class="fld"><input id="fSearch" type="search" placeholder="Search name or code to edit or delete" style="grid-column:1/-1"></div>
+  <div id="fResults"></div>
+  <div class="note" style="margin-top:10px"><b>Import</b> a CSV (e.g. OurAirports <i>airports.csv</i>) or a JSON list of
+  {"name","id","lat","lon","elev"}. Stored on this device for offline use. Re-importing replaces imported fields but keeps ones you added or edited.</div>
   <div class="fld"><input id="fCountry" type="text" value="GB" placeholder="Country codes, e.g. GB,IE,FR">
   <input id="fileIn" type="file" accept=".csv,.json,.txt"></div>
-  <div class="note"><b>Add manually</b> (private strips, farm strips…), decimal degrees:</div>
-  <div class="fld"><input id="fName" placeholder="Name"><input id="fId" placeholder="Code (optional)">
-  <input id="fLat" placeholder="Latitude e.g. 52.1234" inputmode="decimal"><input id="fLon" placeholder="Longitude e.g. -1.2345" inputmode="decimal">
-  <button id="fAdd" class="sec">Add airfield</button></div>
+  <div class="note" style="margin-top:10px"><b id="fFormTitle">Add an airfield</b> (private or farm strips too).
+  Coordinates: decimal degrees, <b>minus for south or west</b> (e.g. 52.1234 and -1.2345), or with letters (1.2345 W, or 52 07.4 N). Elevation in feet is optional.</div>
+  <div class="fld">
+    <input id="fName" placeholder="Name" autocomplete="off" autocapitalize="words">
+    <input id="fId" placeholder="Code (optional)" autocomplete="off" autocapitalize="characters">
+    <input id="fLat" placeholder="Latitude e.g. 52.1234" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input id="fLon" placeholder="Longitude e.g. -1.2345" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input id="fElev" placeholder="Elevation ft (optional)" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button id="fUse" class="sec">Use my position</button>
+    <button id="fAdd" class="sec">Add airfield</button>
+    <button id="fCancel" class="sec" style="display:none">Cancel edit</button>
+  </div>
   <button id="fClear" class="sec stop" style="width:100%">Delete all airfields</button>
+</details>
+
+<details>
+  <summary>Data, storage &amp; backup</summary>
+  <div class="note" id="stInfo" style="margin-top:8px"></div>
+  <button id="stPersist" class="sec" style="width:100%;margin:6px 0">Ask the browser to protect this data</button>
+  <label class="chk"><input type="checkbox" id="bkTracks"> Include saved tracks in the backup</label>
+  <div class="row"><button id="bkSave" class="sec">Save backup file</button><button id="bkShare" class="sec">Share backup</button></div>
+  <div class="note" style="margin-top:8px"><b>Restore</b> from a backup file:</div>
+  <input id="bkFile" type="file" accept=".json,application/json">
+  <div class="note" id="bkMsg"></div>
 </details>
 
 <div class="card"><h2>Event log</h2><div id="log"><div>No events yet</div></div></div>
 
-<div class="row">
-  <button id="btnGpx" class="sec" disabled>Export track (GPX)</button>
+<div class="card" id="trkCard"><h2>Saved tracks</h2>
+  <div class="note" id="trkInfo"></div>
+  <div id="trkList"></div>
+  <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </div>
 
+<p class="note">GPS Watch v3</p>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
@@ -173,5 +210,6 @@
 
 <script src="app.js"></script>
 <script src="nav.js"></script>
+<script src="tracks.js"></script>
 </body>
 </html>

@@ -9,7 +9,7 @@ const DEFAULTS = {
   warnGap: 5, poorGap: 10, lostGap: 20,
   acquire: 60,
   climbTas: 80, cruiseTas: 97, cruiseTol: 5, descTas: 105, speedsIas: false,
-  divRadius: 100, divCount: 5, magVar: null,
+  divRadius: 100, divCount: 5, magVar: null, mapRange: 'auto',
   sound: true, speech: true, vibrate: true
 };
 let cfg = loadCfg();
@@ -28,10 +28,6 @@ const S = {
   level: 0, lowerSince: 0, lastAlertAt: 0, override: null,
   acquiring: false, reasons: [], gap: 0, wake: null
 };
-try {
-  const saved = JSON.parse(localStorage.getItem('gpswatch.track') || '[]');
-  if (Array.isArray(saved)) S.track = saved;
-} catch (e) {}
 
 // ---------- helpers ----------
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
@@ -142,7 +138,7 @@ function start() {
   S.fixes = 0; S.errors = 0; S.lastErr = null;
   S.level = 0; S.lowerSince = 0; S.lastAlertAt = 0;
   if (typeof navReset === 'function') navReset();
-  try { localStorage.removeItem('gpswatch.track'); } catch (e) {}
+  if (typeof tracksBegin === 'function') tracksBegin();
   S.watchId = navigator.geolocation.watchPosition(onFix, onErr, {
     enableHighAccuracy: true, maximumAge: 0, timeout: 15000
   });
@@ -154,7 +150,7 @@ function stop() {
   if (S.watchId != null) navigator.geolocation.clearWatch(S.watchId);
   S.watchId = null; S.running = false; S.level = 0; S.reasons = [];
   if (S.wake) { try { S.wake.release(); } catch (e) {} S.wake = null; }
-  saveTrack();
+  if (typeof tracksEnd === 'function') tracksEnd();
   log('Monitoring stopped');
   evaluate();
 }
@@ -170,8 +166,7 @@ function onFix(p) {
   if (typeof navOnFix === 'function') navOnFix(p, now);
   while (S.samples.length && now - S.samples[0].t > 600000) S.samples.shift();
   S.track.push([p.timestamp || now, c.latitude, c.longitude, c.altitude, c.accuracy, c.speed]);
-  if (S.track.length > 50000) S.track.shift();
-  if (S.fixes % 10 === 0) saveTrack();
+  if (typeof tracksOnFix === 'function') tracksOnFix(S.track[S.track.length - 1]);
   evaluate();
 }
 
@@ -183,10 +178,6 @@ function onErr(err) {
     return;
   }
   evaluate();
-}
-
-function saveTrack() {
-  try { localStorage.setItem('gpswatch.track', JSON.stringify(S.track)); } catch (e) {}
 }
 
 // ---------- signal evaluation ----------
@@ -262,7 +253,7 @@ function render() {
   st.className = '';
   if (!S.running && !S.override) {
     $('sBig').textContent = 'READY';
-    $('sSub').textContent = S.track.length ? 'Stopped. Previous track can be exported.' : 'Tap Start to begin monitoring';
+    $('sSub').textContent = S.track.length ? 'Stopped. Your flight is saved under Saved tracks.' : 'Tap Start to begin monitoring';
   } else if (S.acquiring) {
     st.classList.add('acq');
     $('sBig').textContent = 'ACQUIRING';
@@ -299,7 +290,6 @@ function render() {
 
   $('btnStart').style.display = S.running ? 'none' : '';
   $('btnStop').style.display = S.running ? '' : 'none';
-  $('btnGpx').disabled = S.track.length === 0;
   drawChart();
   if (typeof navRender === 'function') navRender();
 }
@@ -337,21 +327,6 @@ function drawChart() {
   }
 }
 
-// ---------- GPX export ----------
-function exportGPX() {
-  if (!S.track.length) return;
-  const pts = S.track.map(t => {
-    const ele = t[3] != null ? `<ele>${t[3].toFixed(1)}</ele>` : '';
-    return `<trkpt lat="${t[1]}" lon="${t[2]}">${ele}<time>${new Date(t[0]).toISOString()}</time></trkpt>`;
-  }).join('\n');
-  const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="GPS Watch" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>Flight ${new Date(S.track[0][0]).toISOString()}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>`;
-  const url = URL.createObjectURL(new Blob([gpx], { type: 'application/gpx+xml' }));
-  const a = document.createElement('a');
-  a.href = url; a.download = 'flight-' + new Date(S.track[0][0]).toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.gpx';
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-}
-
 // ---------- test mode ----------
 function runTest() {
   initAudio();
@@ -375,7 +350,6 @@ document.querySelectorAll('[data-k]').forEach(el => {
 $('btnStart').addEventListener('click', start);
 $('btnStop').addEventListener('click', () => { if (confirm('Stop GPS monitoring?')) stop(); });
 $('btnTest').addEventListener('click', runTest);
-$('btnGpx').addEventListener('click', exportGPX);
 
 function netState() {
   const n = $('net');
