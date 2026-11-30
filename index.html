@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#0b1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
-<title>GPS Watch</title>
+<title>GPS FAIL</title>
 <style>
   :root{
     --bg:#0b1220; --card:#131c2e; --line:#243049; --txt:#e8eefc; --dim:#8fa0c0;
@@ -22,9 +22,9 @@
   h1{font-size:18px;margin:0;letter-spacing:.5px}
   #bat{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--card);color:var(--dim);border:1px solid var(--line);margin-right:6px}
   #net{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--card);color:var(--dim);border:1px solid var(--line)}
-  #status{border-radius:16px;padding:18px 16px;text-align:center;background:var(--idle);transition:background .3s}
-  #status .big{font-size:40px;font-weight:800;letter-spacing:1px}
-  #status .sub{font-size:16px;margin-top:4px;min-height:44px}
+  #status{border-radius:14px;padding:7px 12px;text-align:center;background:var(--idle);transition:background .3s}
+  #status .big{font-size:30px;line-height:1.15;font-weight:800;letter-spacing:1px}
+  #status .sub{font-size:15px;margin-top:1px;min-height:21px}
   #status.lv0{background:var(--good)}
   #status.lv1{background:var(--warn);color:#1a1200}
   #status.lv2{background:var(--poor)}
@@ -38,9 +38,13 @@
   .m .v small{font-size:13px;font-weight:500;color:var(--dim)}
   .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
   .card h2{font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.6px;margin:0 0 6px;font-weight:600}
-  canvas{width:100%;height:110px;display:block}
+  canvas{width:100%;height:64px;display:block}
   #dr{display:none;border-color:var(--poor)}
   .pos{font-variant-numeric:tabular-nums;font-size:15px}
+  #pos,#drPos{font-size:23px;font-weight:700;line-height:1.3}
+  .sp{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .sp label{font-size:12px;color:var(--dim);display:block}
+  .sp input{width:100%;padding:8px;font-size:18px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font-family:inherit}
   .row{display:flex;gap:8px;margin:10px 0}
   button{flex:1;font:inherit;font-weight:700;padding:14px;border-radius:12px;border:0;background:#2d6cdf;color:#fff;cursor:pointer}
   button.sec{background:var(--card);border:1px solid var(--line);color:var(--txt);font-weight:600}
@@ -78,7 +82,7 @@
 </head>
 <body>
 <header>
-  <h1>GPS WATCH</h1>
+  <h1>GPS FAIL</h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
@@ -125,6 +129,17 @@
   </select></div>
 </div>
 
+<div class="card"><h2>Aircraft speeds (kt)</h2>
+  <div class="sp">
+    <label>Take-off / climb<input id="spClimb" type="number" inputmode="numeric" min="20" max="250"></label>
+    <label>Cruise-descent<input id="spDesc" type="number" inputmode="numeric" min="20" max="250"></label>
+    <label>Cruise, minimum<input id="spMin" type="number" inputmode="numeric" min="20" max="250"></label>
+    <label>Cruise, maximum<input id="spMax" type="number" inputmode="numeric" min="20" max="250"></label>
+  </div>
+  <label class="chk"><input type="checkbox" data-k="speedsIas"> These are IAS (rough conversion to TAS)</label>
+  <div class="note">Used for the wind estimate and diversion headings. The mid-point of the cruise range is used, so the wind estimate is only as good as these figures.</div>
+</div>
+
 <div class="row">
   <button id="btnStart">Start</button>
   <button id="btnStop" class="stop" style="display:none">Stop</button>
@@ -141,13 +156,8 @@
     <span>Poor: no fix for (s)</span><input type="number" data-k="poorGap" min="3">
     <span>Lost: no fix for (s)</span><input type="number" data-k="lostGap" min="5">
     <span>Allow initial lock (s)</span><input type="number" data-k="acquire" min="10">
-    <span>Climb TAS (kt)</span><input type="number" data-k="climbTas" min="20">
-    <span>Cruise TAS, mid-point (kt)</span><input type="number" data-k="cruiseTas" min="20">
-    <span>Cruise TAS range ± (kt)</span><input type="number" data-k="cruiseTol" min="1">
-    <span>Cruise-descent TAS (kt)</span><input type="number" data-k="descTas" min="20">
-    <label class="chk"><input type="checkbox" data-k="speedsIas"> Speeds above are IAS (approx. conversion to TAS)</label>
     <span>Airfield search radius (nm)</span><input type="number" data-k="divRadius" min="5">
-    <span>Airfields to list</span><input type="number" data-k="divCount" min="1" max="15">
+    <span>Airfields to list (max 10)</span><input type="number" data-k="divCount" min="1" max="10">
     <span>Magnetic variation (° E +, W −; blank = true only)</span><input type="number" data-k="magVar" step="0.1">
     <label class="chk"><input type="checkbox" data-k="sound"> Warning tones</label>
     <label class="chk"><input type="checkbox" data-k="speech"> Spoken warnings</label>
@@ -199,7 +209,7 @@
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </div>
 
-<p class="note">GPS Watch v3</p>
+<p class="note">GPS FAIL v4</p>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the

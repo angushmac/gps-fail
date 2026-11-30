@@ -26,7 +26,7 @@ const S = {
   running: false, watchId: null, startedAt: 0, lastFixAt: 0, last: null,
   samples: [], track: [], fixes: 0, errors: 0, lastErr: null,
   level: 0, lowerSince: 0, lastAlertAt: 0, override: null,
-  acquiring: false, reasons: [], gap: 0, wake: null
+  acquiring: false, reasons: [], gap: 0, wake: null, lagBase: null, lastTs: 0, stale: 0, staleRun: 0
 };
 
 // ---------- helpers ----------
@@ -135,7 +135,7 @@ function start() {
   S.running = true;
   S.startedAt = Date.now();
   S.lastFixAt = 0; S.last = null; S.samples = []; S.track = [];
-  S.fixes = 0; S.errors = 0; S.lastErr = null;
+  S.fixes = 0; S.errors = 0; S.lastErr = null; S.lagBase = null; S.lastTs = 0; S.stale = 0; S.staleRun = 0;
   S.level = 0; S.lowerSince = 0; S.lastAlertAt = 0;
   if (typeof navReset === 'function') navReset();
   if (typeof tracksBegin === 'function') tracksBegin();
@@ -157,6 +157,17 @@ function stop() {
 
 function onFix(p) {
   const now = Date.now(), c = p.coords;
+  // Ignore repeated or stale positions that some phones keep re-delivering when the receiver has lost the signal.
+  const ts = p.timestamp || now, lag = now - ts;
+  if (S.lagBase == null || lag < S.lagBase) S.lagBase = lag;
+  // exact repeat of the previous fix: not a new measurement
+  if (ts === S.lastTs && S.last && c.latitude === S.last.lat && c.longitude === S.last.lon) { S.stale++; evaluate(); return; }
+  // much older than the usual delivery delay: ignore, but if it persists for 5 fixes assume the phone clock jumped and re-baseline
+  if (lag - S.lagBase > 8000) {
+    if (++S.staleRun < 5) { S.stale++; evaluate(); return; }
+    S.lagBase = lag;
+  }
+  S.staleRun = 0; S.lastTs = ts;
   S.lastFixAt = now; S.fixes++; S.lastErr = null;
   S.last = {
     lat: c.latitude, lon: c.longitude, acc: c.accuracy, alt: c.altitude,
@@ -276,7 +287,7 @@ function render() {
 
   // dead reckoning when signal is poor/lost
   const dr = $('dr');
-  if (S.running && S.level >= 2 && l && l.spd != null && l.spd > 2 && l.hdg != null && !isNaN(l.hdg)) {
+  if (S.running && l && (S.level >= 2 || (now - l.at) / 1000 >= cfg.warnGap) && l.spd != null && l.spd > 2 && l.hdg != null && !isNaN(l.hdg)) {
     const dt = (now - l.at) / 1000, dist = l.spd * dt;
     const [la, lo] = destPoint(l.lat, l.lon, l.hdg, dist);
     dr.style.display = 'block';

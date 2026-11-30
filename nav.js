@@ -126,7 +126,7 @@ function calcWind(now) {
   const alts = use.filter(u => u.alt != null).map(u => u.alt);
   NAV.wind = {
     e: w[0], n: w[1], spd, from: (deg(Math.atan2(w[0], w[1])) + 180 + 360) % 360,
-    conf, q, n: A.n, rms, alt: alts.length ? mean(alts) : null, at: now, note
+    conf, q, cnt: A.n, rms, alt: alts.length ? mean(alts) : null, at: now, note
   };
 }
 
@@ -143,7 +143,7 @@ function refPosition(now) {
   } else if (l.spd != null && l.hdg != null && !isNaN(l.hdg) && l.spd > 2) {
     gsKt = l.spd * KT; trk = l.hdg;
   }
-  if (S.running && S.level >= 2 && gsKt && dt > 1) {
+  if (S.running && (S.level >= 2 || dt >= cfg.warnGap) && gsKt && dt > 1) {
     const [lat, lon] = destPoint(l.lat, l.lon, trk, gsKt / KT * dt);
     return { lat, lon, est: true, dt, unc: Math.max(0.3, dt / 3600 * 8) };
   }
@@ -178,7 +178,7 @@ function renderDiv(now) {
   hdr.textContent = ref.est
     ? `From estimated position (dead reckoning, rough ±${ref.unc.toFixed(1)} nm after ${ageStr(ref.dt)})`
     : `From last fix${ref.dt > 5 ? ' (' + ageStr(ref.dt) + ' old)' : ''}`;
-  const rows = nearestFields(ref, cfg.divRadius, cfg.divCount);
+  const rows = nearestFields(ref, cfg.divRadius, Math.min(10, Math.max(1, Math.round(cfg.divCount) || 5)));
   if (!rows.length) { list.innerHTML = `<div class="note">No airfields within ${cfg.divRadius} nm.</div>`; return; }
   const altFt = S.last && S.last.alt != null ? S.last.alt * FT : null;
   const tas = tasFor('cruise', altFt);
@@ -394,6 +394,54 @@ function niceRange(x) {
 }
 const fmtNm = v => Number.isInteger(v) ? String(v) : v.toFixed(1);
 
+function arrow(g, x1, y1, x2, y2, col, lw) {
+  const a = Math.atan2(y2 - y1, x2 - x1), L = Math.hypot(x2 - x1, y2 - y1), hl = Math.min(8, L * 0.6);
+  g.strokeStyle = col; g.fillStyle = col; g.lineWidth = lw;
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2 - Math.cos(a) * hl * 0.6, y2 - Math.sin(a) * hl * 0.6); g.stroke();
+  g.beginPath(); g.moveTo(x2, y2);
+  g.lineTo(x2 - hl * Math.cos(a - 0.4), y2 - hl * Math.sin(a - 0.4));
+  g.lineTo(x2 - hl * Math.cos(a + 0.4), y2 - hl * Math.sin(a + 0.4));
+  g.closePath(); g.fill();
+}
+
+// Wind triangle: cruise airspeed along the current heading, plus the wind, giving the ground vector.
+function drawWindInset(g, x, y, bw, bh) {
+  g.fillStyle = 'rgba(14,22,38,.92)'; g.strokeStyle = '#2b3a58'; g.lineWidth = 1;
+  g.fillRect(x, y, bw, bh); g.strokeRect(x + .5, y + .5, bw - 1, bh - 1);
+  const l = S.last, w = NAV.wind;
+  const altFt = l && l.alt != null ? l.alt * FT : null;
+  const tas = tasFor('cruise', altFt);
+  const trk = l && l.hdg != null && !isNaN(l.hdg) && l.spd * KT > 20 ? l.hdg : null;
+  g.font = '10px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
+  g.fillStyle = '#6f82a8'; g.fillText('WIND vs CRUISE', x + 5, y + 4);
+  let hdg = trk, gs = null;
+  if (trk != null) {
+    const st = w ? steer(trk, tas, w) : null;
+    if (st) { hdg = st.hdg; gs = st.gs; } else gs = tas;
+  }
+  const area = { cx: x + bw / 2, cy: y + 14 + 36, hw: bw / 2 - 12, hh: 36 };
+  if (hdg == null) {
+    g.fillStyle = '#8fa0c0'; g.textAlign = 'center'; g.fillText('no track yet', x + bw / 2, y + 40);
+  } else {
+    const air = [Math.sin(rad(hdg)) * tas, -Math.cos(rad(hdg)) * tas];
+    const wv = w ? [w.e, -w.n] : [0, 0];
+    const gr = [air[0] + wv[0], air[1] + wv[1]];
+    const xs = [0, air[0], gr[0]], ys = [0, air[1], gr[1]];
+    const minx = Math.min(...xs), maxx = Math.max(...xs), miny = Math.min(...ys), maxy = Math.max(...ys);
+    const s = Math.min(area.hw * 2 / Math.max(1, maxx - minx), area.hh * 2 / Math.max(1, maxy - miny));
+    const ox = area.cx - (minx + maxx) / 2 * s, oy = area.cy - (miny + maxy) / 2 * s;
+    const P = v => [ox + v[0] * s, oy + v[1] * s];
+    const o = P([0, 0]), a = P(air), q = P(gr);
+    arrow(g, o[0], o[1], q[0], q[1], '#7CFC9A', 2.5);       // ground track
+    arrow(g, o[0], o[1], a[0], a[1], '#ffffff', 1.5);       // air vector
+    if (w) arrow(g, a[0], a[1], q[0], q[1], '#8fd0ff', 2);  // wind
+  }
+  g.textAlign = 'left'; g.textBaseline = 'top';
+  g.fillStyle = '#ffffff'; g.fillText(`AIR ${Math.round(tas)} kt${hdg != null ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36);
+  g.fillStyle = '#8fd0ff'; g.fillText(w ? `WIND ${p3(w.from)}°/${Math.round(w.spd)} kt` : 'WIND not yet known', x + 5, y + bh - 24);
+  g.fillStyle = '#7CFC9A'; g.fillText(gs != null && trk != null ? `GROUND ${Math.round(gs)} kt ${p3(trk)}°` : 'GROUND –', x + 5, y + bh - 12);
+}
+
 function drawDivMap(ref, rows, now) {
   const cv = $('divMap');
   cv.style.display = 'block';
@@ -438,14 +486,26 @@ function drawDivMap(ref, rows, now) {
     const lp = tr[tr.length - 1];
     g.lineTo(px(lp[2]), py(lp[1]));
     g.stroke();
-    if (ref.est) {   // dashed link from last real fix to estimated position
-      g.setLineDash([3, 4]); g.strokeStyle = '#e8590c'; g.beginPath(); g.moveTo(px(lp[2]), py(lp[1])); g.lineTo(cx, cy); g.stroke(); g.setLineDash([]);
-    }
     g.restore();
   }
+  // dead reckoning: dotted line from the last real fix to the estimated position (no change of track assumed)
+  if (ref.est && S.last) {
+    const lx = px(S.last.lon), ly = py(S.last.lat);
+    g.setLineDash([2, 5]); g.lineCap = 'round'; g.strokeStyle = '#ff8a3d'; g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(lx, ly); g.lineTo(cx, cy); g.stroke();
+    g.setLineDash([]); g.lineCap = 'butt';
+    g.strokeStyle = '#ff8a3d'; g.lineWidth = 2; g.beginPath(); g.arc(lx, ly, 4, 0, 2 * Math.PI); g.stroke();
+    g.fillStyle = '#ff8a3d'; g.font = '11px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillText('last fix', lx + 8, ly);
+  }
+
+  // wind triangle inset (bottom right): air vector + wind = ground vector
+  const bw = 132, bh = 124, bxx = w - bw - 6, byy = h - bh - 6;
+  const inset = { l: bxx, t: byy, r: bxx + bw, b: byy + bh };
+  drawWindInset(g, bxx, byy, bw, bh);   // drawn before the airfields so they stay visible on top
 
   // airfields
-  const placed = []; let off = 0;
+  const placed = [inset]; let off = 0;
   g.font = 'bold 12px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
   rows.forEach((r, i) => {
     if (r.nm > R) { off++; return; }
@@ -482,16 +542,6 @@ function drawDivMap(ref, rows, now) {
   g.fillStyle = ref.est ? '#ff9a5c' : '#8fa0c0';
   g.fillText(ref.est ? 'est. position' : 'last fix', cx + 10, cy + 14);
 
-  // wind arrow (towards the direction the wind blows)
-  if (NAV.wind) {
-    g.save(); g.translate(w - 34, 36); g.rotate(rad(NAV.wind.from + 180));
-    g.strokeStyle = '#8fd0ff'; g.fillStyle = '#8fd0ff'; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(0, 14); g.lineTo(0, -10); g.stroke();
-    g.beginPath(); g.moveTo(0, -18); g.lineTo(6, -7); g.lineTo(-6, -7); g.closePath(); g.fill();
-    g.restore();
-    g.fillStyle = '#8fd0ff'; g.textAlign = 'center'; g.textBaseline = 'top';
-    g.fillText(`${p3(NAV.wind.from)}/${Math.round(NAV.wind.spd)}`, w - 34, 56);
-  }
   g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = '#6f82a8';
   g.fillText('NORTH UP', 8, 8);
   if (off) { g.textBaseline = 'bottom'; g.fillText(`+${off} beyond ${R} nm`, 8, h - 6); }
@@ -540,3 +590,23 @@ $('fClear').addEventListener('click', () => {
 });
 fieldInfo('');
 navRender();
+
+// ---------- aircraft speeds ----------
+function loadSpeeds() {
+  $('spClimb').value = Math.round(cfg.climbTas);
+  $('spMin').value = Math.round(cfg.cruiseTas - cfg.cruiseTol);
+  $('spMax').value = Math.round(cfg.cruiseTas + cfg.cruiseTol);
+  $('spDesc').value = Math.round(cfg.descTas);
+}
+function saveSpeeds() {
+  const num = (id, def) => { const v = parseFloat($(id).value); return v >= 20 && v <= 250 ? v : def; };
+  const c = num('spClimb', DEFAULTS.climbTas), d = num('spDesc', DEFAULTS.descTas);
+  let mn = num('spMin', DEFAULTS.cruiseTas - DEFAULTS.cruiseTol), mx = num('spMax', DEFAULTS.cruiseTas + DEFAULTS.cruiseTol);
+  if (mn > mx) [mn, mx] = [mx, mn];
+  cfg.climbTas = c; cfg.descTas = d; cfg.cruiseTas = (mn + mx) / 2; cfg.cruiseTol = (mx - mn) / 2;
+  saveCfg(); loadSpeeds();
+  NAV.wind = null; NAV.lastCalc = 0; calcWind(Date.now());   // re-estimate wind with the new speeds
+  navRender();
+}
+['spClimb', 'spMin', 'spMax', 'spDesc'].forEach(id => $(id).addEventListener('change', saveSpeeds));
+loadSpeeds();

@@ -142,7 +142,7 @@ function buildGPX(m, pts) {
   const desc = `${fmtDur(m.end - m.start)}, ${m.dist.toFixed(1)} nm, ${pts.length} points`;
   const body = pts.map(p =>
     `<trkpt lat="${p[1]}" lon="${p[2]}">${p[3] != null ? `<ele>${p[3]}</ele>` : ''}<time>${iso(p[0])}</time></trkpt>`).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="GPS Watch" xmlns="http://www.topografix.com/GPX/1/1">\n` +
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="GPS FAIL" xmlns="http://www.topografix.com/GPX/1/1">\n` +
     `<metadata><name>${esc(m.name)}</name><desc>${esc(desc)}</desc><time>${iso(m.start)}</time></metadata>\n` +
     `<trk><name>${esc(m.name)}</name><desc>${esc(desc)}</desc><trkseg>\n${body}\n</trkseg></trk>\n</gpx>`;
 }
@@ -272,7 +272,7 @@ async function doBackup(share) {
   try {
     const b = await buildBackup(withTracks);
     const d = new Date();
-    const fname = `gps-watch-backup_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${withTracks ? '_with-tracks' : ''}.json`;
+    const fname = `gps-fail-backup_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${withTracks ? '_with-tracks' : ''}.json`;
     const blob = new Blob([JSON.stringify(b)], { type: 'application/json' });
     if (await deliver(blob, fname, 'application/json', share))
       $('bkMsg').textContent = `Backup made: ${fname} (${fmtBytes(blob.size)}). Keep a copy somewhere other than this phone.`;
@@ -287,7 +287,7 @@ $('bkFile').addEventListener('change', async e => {
   if (!f) return;
   try {
     const b = JSON.parse(await f.text());
-    if (b.app !== 'gps-watch') throw new Error('this is not a GPS Watch backup file');
+    if (b.app !== 'gps-watch') throw new Error('this is not a GPS FAIL backup file');
     const nf = Array.isArray(b.fields) ? b.fields.length : 0, nt = Array.isArray(b.tracks) ? b.tracks.length : 0;
     if (!confirm(`Restore settings, ${nf} airfields and ${nt} tracks from this backup?\nSettings and the airfield list on this device will be replaced; tracks are added.`)) return;
     if (b.cfg) { cfg = Object.assign({}, DEFAULTS, b.cfg); saveCfg(); }
