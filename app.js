@@ -8,6 +8,8 @@ const DEFAULTS = {
   warnAcc: 30, poorAcc: 100,
   warnGap: 5, poorGap: 10, lostGap: 20,
   acquire: 60,
+  climbTas: 80, cruiseTas: 97, cruiseTol: 5, descTas: 105, speedsIas: false,
+  divRadius: 100, divCount: 5, magVar: null,
   sound: true, speech: true, vibrate: true
 };
 let cfg = loadCfg();
@@ -139,6 +141,7 @@ function start() {
   S.lastFixAt = 0; S.last = null; S.samples = []; S.track = [];
   S.fixes = 0; S.errors = 0; S.lastErr = null;
   S.level = 0; S.lowerSince = 0; S.lastAlertAt = 0;
+  if (typeof navReset === 'function') navReset();
   try { localStorage.removeItem('gpswatch.track'); } catch (e) {}
   S.watchId = navigator.geolocation.watchPosition(onFix, onErr, {
     enableHighAccuracy: true, maximumAge: 0, timeout: 15000
@@ -164,6 +167,7 @@ function onFix(p) {
     spd: c.speed, hdg: c.heading, at: now
   };
   S.samples.push({ t: now, acc: c.accuracy });
+  if (typeof navOnFix === 'function') navOnFix(p, now);
   while (S.samples.length && now - S.samples[0].t > 600000) S.samples.shift();
   S.track.push([p.timestamp || now, c.latitude, c.longitude, c.altitude, c.accuracy, c.speed]);
   if (S.track.length > 50000) S.track.shift();
@@ -297,6 +301,7 @@ function render() {
   $('btnStop').style.display = S.running ? '' : 'none';
   $('btnGpx').disabled = S.track.length === 0;
   drawChart();
+  if (typeof navRender === 'function') navRender();
 }
 
 function drawChart() {

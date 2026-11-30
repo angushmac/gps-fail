@@ -54,6 +54,17 @@
   #log div{padding:2px 0;border-bottom:1px solid var(--line)}
   .note{font-size:12px;color:var(--dim)}
   #msg{color:#ffb4b4;font-size:14px;margin:6px 0}
+  .card.alert{border-color:var(--poor);box-shadow:0 0 0 2px var(--poor) inset}
+  #divCard{display:none}
+  .dv{padding:8px 0;border-bottom:1px solid var(--line)}
+  .dv .dh{font-size:17px}
+  .dv .dd{font-size:14px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .dv .dd b{color:var(--txt)}
+  #wBig{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
+  select,.set input[type=text],.fld input{padding:7px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font:inherit}
+  .fld{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+  .fld input{width:100%}
+  .fld button{grid-column:1/-1;padding:9px}
 </style>
 </head>
 <body>
@@ -83,10 +94,29 @@
   <div class="note" id="drNote"></div>
 </div>
 
+<div class="card" id="divCard"><h2>Nearest airfields</h2>
+  <div class="note" id="divHdr"></div>
+  <div id="divList"></div>
+</div>
+
+<div class="card"><h2>Wind estimate</h2>
+  <div id="wBig">–</div>
+  <div id="wSub" class="note"></div>
+  <div id="wDet" class="note"></div>
+  <div id="wPhase" class="note"></div>
+  <div style="margin-top:6px"><select id="selPhase" aria-label="Flight phase">
+    <option value="auto">Phase: auto-detect</option>
+    <option value="climb">Phase: climb</option>
+    <option value="cruise">Phase: cruise</option>
+    <option value="descent">Phase: cruise-descent</option>
+  </select></div>
+</div>
+
 <div class="row">
   <button id="btnStart">Start</button>
   <button id="btnStop" class="stop" style="display:none">Stop</button>
   <button id="btnTest" class="sec">Test alerts</button>
+  <button id="btnDiv" class="sec">Nearest airfields</button>
 </div>
 
 <details>
@@ -98,10 +128,33 @@
     <span>Poor: no fix for (s)</span><input type="number" data-k="poorGap" min="3">
     <span>Lost: no fix for (s)</span><input type="number" data-k="lostGap" min="5">
     <span>Allow initial lock (s)</span><input type="number" data-k="acquire" min="10">
+    <span>Climb TAS (kt)</span><input type="number" data-k="climbTas" min="20">
+    <span>Cruise TAS, mid-point (kt)</span><input type="number" data-k="cruiseTas" min="20">
+    <span>Cruise TAS range ± (kt)</span><input type="number" data-k="cruiseTol" min="1">
+    <span>Cruise-descent TAS (kt)</span><input type="number" data-k="descTas" min="20">
+    <label class="chk"><input type="checkbox" data-k="speedsIas"> Speeds above are IAS (approx. conversion to TAS)</label>
+    <span>Airfield search radius (nm)</span><input type="number" data-k="divRadius" min="5">
+    <span>Airfields to list</span><input type="number" data-k="divCount" min="1" max="15">
+    <span>Magnetic variation (° E +, W −; blank = true only)</span><input type="number" data-k="magVar" step="0.1">
     <label class="chk"><input type="checkbox" data-k="sound"> Warning tones</label>
     <label class="chk"><input type="checkbox" data-k="speech"> Spoken warnings</label>
     <label class="chk"><input type="checkbox" data-k="vibrate"> Vibration</label>
   </div>
+</details>
+
+<details>
+  <summary>Airfields</summary>
+  <div class="note" id="fCount" style="margin-top:8px"></div>
+  <div class="note" id="fMsg"></div>
+  <div class="note" style="margin-top:8px"><b>Import</b> a CSV (e.g. OurAirports <i>airports.csv</i>) or a JSON list of
+  {"name","id","lat","lon","elev"}. Do this while online or from a file on the device; it is stored for offline use.</div>
+  <div class="fld"><input id="fCountry" type="text" value="GB" placeholder="Country codes, e.g. GB,IE,FR">
+  <input id="fileIn" type="file" accept=".csv,.json,.txt"></div>
+  <div class="note"><b>Add manually</b> (private strips, farm strips…), decimal degrees:</div>
+  <div class="fld"><input id="fName" placeholder="Name"><input id="fId" placeholder="Code (optional)">
+  <input id="fLat" placeholder="Latitude e.g. 52.1234" inputmode="decimal"><input id="fLon" placeholder="Longitude e.g. -1.2345" inputmode="decimal">
+  <button id="fAdd" class="sec">Add airfield</button></div>
+  <button id="fClear" class="sec stop" style="width:100%">Delete all airfields</button>
 </details>
 
 <div class="card"><h2>Event log</h2><div id="log"><div>No events yet</div></div></div>
@@ -119,5 +172,6 @@
 </p>
 
 <script src="app.js"></script>
+<script src="nav.js"></script>
 </body>
 </html>
