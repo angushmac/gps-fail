@@ -104,6 +104,16 @@
   #cCs{text-transform:uppercase}
   .ph{color:#8a94a8;font-style:italic}
   .live{border-bottom:1px dotted #4dd0ff}
+  button.grass{background:#3d8f2a}
+  button.small{padding:9px 10px;font-size:14px}
+  .dv{cursor:pointer}
+  .gobtn{margin-top:6px;padding:13px;border-radius:12px;background:var(--bg);border:1px solid var(--line);text-align:center;font-weight:700;font-size:17px}
+  .dv.sel .gobtn{background:#12506b;border-color:#4dd0ff}
+  #callOv{position:fixed;top:0;left:50%;transform:translateX(-50%);width:100%;max-width:640px;z-index:100;background:#10192b;border-bottom:3px solid var(--poor);padding:max(10px,env(safe-area-inset-top)) 12px 12px;max-height:82vh;overflow:auto;box-shadow:0 8px 28px rgba(0,0,0,.7);display:none}
+  #callOv .ovh{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+  #callOv .ovh button{padding:9px 11px}
+  #callOv button.on{background:#2d6cdf;color:#fff;border-color:#2d6cdf}
+  #ovTxt{font-size:21px;line-height:1.5;margin-top:4px}
 </style>
 </head>
 <body>
@@ -114,7 +124,7 @@
 
 <div id="status"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start (below the wind panel) to begin</div></div>
 <div id="msg"></div>
-<button id="btnCallJump" class="sec" style="display:none;width:100%;margin:6px 0">Radio call text ▼</button>
+<button id="btnCallJump" class="sec" style="display:none;width:100%;margin:6px 0;border-color:var(--poor)">Radio call: show read-out ▼</button>
 
 <div class="card" id="navCard" style="display:none">
   <div class="gh"><h2 style="margin:0">Going to</h2><button id="gCancel" class="sec mini">Cancel</button></div>
@@ -141,10 +151,14 @@
 <div class="grid">
   <div class="m"><div class="l">Accuracy</div><div class="v"><span id="vAcc">–</span> <small>m</small></div></div>
   <div class="m"><div class="l">Last fix</div><div class="v"><span id="vAge">–</span> <small>s ago</small></div></div>
-  <div class="m"><div class="l">Ground speed</div><div class="v"><span id="vSpd">–</span> <small>kt</small></div></div>
-  <div class="m"><div class="l">Track</div><div class="v"><span id="vHdg">–</span> <small>°T</small></div></div>
-  <div class="m"><div class="l">GPS altitude</div><div class="v"><span id="vAlt">–</span> <small>ft</small></div></div>
-  <div class="m"><div class="l">Fixes / errors</div><div class="v"><span id="vCnt">0</span><small> / </small><span id="vErr">0</span></div></div>
+<div class="card" id="dr" style="grid-column:1/-1;margin:0"><h2>Estimated position (dead reckoning)</h2>
+  <div class="pos" id="drPos">–</div>
+  <div class="note" id="drNote"></div>
+</div>
+  <div class="m rt"><div class="l">Ground speed</div><div class="v"><span id="vSpd">–</span> <small>kt</small></div></div>
+  <div class="m rt"><div class="l">Track</div><div class="v"><span id="vHdg">–</span> <small>°T</small></div></div>
+  <div class="m rt"><div class="l">GPS altitude</div><div class="v"><span id="vAlt">–</span> <small>ft</small></div></div>
+  <div class="m rt"><div class="l">Fixes / errors</div><div class="v"><span id="vCnt">0</span><small> / </small><span id="vErr">0</span></div></div>
 </div>
 
 <div class="pair">
@@ -152,15 +166,10 @@
   <div class="card"><h2>Accuracy, 5 min</h2><canvas id="chart"></canvas></div>
 </div>
 
-<div class="card" id="dr"><h2>Estimated position (dead reckoning)</h2>
-  <div class="pos" id="drPos">–</div>
-  <div class="note" id="drNote"></div>
-</div>
-
 <div class="card" id="divCard"><h2>Nearest airfields</h2>
   <canvas id="divMap" aria-label="North-up map of nearby airfields"></canvas>
   <div class="note">North up, aircraft at centre. Map range
-    <select id="mapRange"><option value="auto">auto</option><option value="10">10 nm</option><option value="25">25 nm</option>
+    <select id="mapRange"><option value="auto">auto</option><option value="5">5 nm</option><option value="10">10 nm</option><option value="25">25 nm</option>
     <option value="50">50 nm</option><option value="100">100 nm</option><option value="150">150 nm</option></select></div>
   <div class="note" id="divHdr"></div>
   <div id="divList"></div>
@@ -182,10 +191,12 @@
 <div class="row">
   <button id="btnStart">Start</button>
   <button id="btnStop" class="stop" style="display:none">Stop</button>
-  <button id="btnTest" class="sec">Test alerts</button>
-  <button id="btnDiv" class="sec">Nearest airfields</button>
+  <button id="btnDiv" class="grass">Nearest airfields</button>
 </div>
-<div class="row"><button id="btnSim" class="sec">Simulate GPS loss (test)</button></div>
+<div class="row">
+  <button id="btnTest" class="sec small">Test alerts</button>
+  <button id="btnSim" class="sec small">Simulate GPS loss (test)</button>
+</div>
 
 <details>
   <summary>Alert settings</summary>
@@ -206,8 +217,15 @@
 </details>
 
 <details>
-  <summary>Aircraft speeds (kt IAS)</summary>
-  <div class="sp" style="margin-top:10px">
+  <summary>Aircraft data</summary>
+  <div class="set2">
+    <label>Callsign<input id="cCs" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
+    <label>Typical POB<input id="cPob" type="text" inputmode="numeric" autocomplete="off"></label>
+    <label>Type (optional, e.g. C172 or Cessna)<input id="cType" type="text" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+    <label>Prefix (optional, e.g. Student)<input id="cPre" type="text" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+  </div>
+  <div class="note" style="margin:12px 0 4px">Speeds (kt IAS)</div>
+  <div class="sp">
     <label>Take-off / climb<input id="spClimb" type="number" inputmode="numeric" min="20" max="250"></label>
     <label>Cruise-descent<input id="spDesc" type="number" inputmode="numeric" min="20" max="250"></label>
     <label>Cruise, minimum<input id="spMin" type="number" inputmode="numeric" min="20" max="250"></label>
@@ -243,10 +261,8 @@
 
 <details id="callDet">
   <summary>Radio call (read-out)</summary>
-  <div class="set2">
-    <label>Callsign<input id="cCs" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
-    <label>Typical POB<input id="cPob" type="text" inputmode="numeric" autocomplete="off"></label>
-  </div>
+  <div class="note" style="margin-top:8px">Callsign, type and POB come from <b>Aircraft data</b>. The read-out also opens as a panel over the top of the screen with the button under the status bar.</div>
+  <button id="ovOpen" class="sec" style="width:100%;margin-top:8px">Show read-out panel now</button>
   <select id="cTo" aria-label="Who the call is to" style="width:100%;margin:8px 0 0">
     <option value="dd">Call to: Distress &amp; Diversion</option>
     <option value="field">Call to: the diversion airfield</option>
@@ -277,7 +293,7 @@
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </div>
 
-<p class="note">GPS FAIL v5.1</p>
+<p class="note">GPS FAIL v5.2</p>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
@@ -285,6 +301,17 @@
   Keep the app in the foreground with the screen on (a wake lock is requested), and test tones/volume
   with your headset on the ground before flying.
 </p>
+
+<div id="callOv" role="dialog" aria-label="Radio call read-out">
+  <div class="ovh">
+    <button id="ovDD" class="sec mini">D&amp;D</button>
+    <button id="ovFld" class="sec mini">Airfield</button>
+    <button id="ovEdit" class="sec mini">Edit</button>
+    <button id="ovClose" class="stop mini" style="margin-left:auto">✕ Dismiss</button>
+  </div>
+  <div class="note" id="ovFreq"></div>
+  <div id="ovTxt"></div>
+</div>
 
 <script src="app.js"></script>
 <script src="nav.js"></script>

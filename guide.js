@@ -280,9 +280,9 @@ function renderGuide(now) {
 
 // ---------- wiring ----------
 $('divList').addEventListener('click', e => {
-  const b = e.target.closest('button[data-go]');
+  const b = e.target.closest('.dv[data-key]');
   if (!b) return;
-  const f = FIELDS.find(x => (x.lat + ',' + x.lon) === b.dataset.go);
+  const f = FIELDS.find(x => (x.lat + ',' + x.lon) === b.dataset.key);
   if (f) setTarget(f);
 });
 $('gCancel').addEventListener('click', cancelTarget);

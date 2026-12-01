@@ -3,7 +3,7 @@
 // Uses: S, cfg, saveCfg, GD, FIELDS, ff, nearestFields, refPosition, distBrg, ddm, FT, esc, $, p3,
 //       w360, toMagIf, hasVar, compassOk, toTrue, measured
 
-const CALL = { edited: false, opened: false, key: 'gpswatch.call' };
+const CALL = { edited: false, ovOpen: false, key: 'gpswatch.call' };
 const callEl = $('callTxt');
 const CARD8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 const card8 = d => CARD8[Math.round(w360(d) / 45) % 8];
@@ -13,7 +13,7 @@ const LIVE_PH = { pos: 'position', ago: 'time', alt: 'altitude', dir: 'direction
 
 function callTemplate() {
   const dd = cfg.callTo !== 'field';
-  const cs = cfg.callsign ? esc(cfg.callsign) : phSpan('callsign');
+  const cs = (cfg.acPrefix ? esc(cfg.acPrefix) + ' ' : '') + (cfg.callsign ? esc(cfg.callsign) : phSpan('callsign')) + (cfg.acType ? ', ' + esc(cfg.acType) : '');
   const pob = (cfg.pob ? esc(cfg.pob) : phSpan('POB')) + ' on board';
   const station = dd ? 'Distress and Diversion' : LV('station');
   const req = dd ? 'Request position fix and vectors to ' + LV('af') + '.' : 'Request QDM and joining instructions.';
@@ -75,7 +75,20 @@ function setLive() {
     el.classList.toggle('ph', val == null || val === '');
   });
   const tf = v.tf, fq = tf ? ff(tf) : '';
-  $('cFreq').textContent = `Emergency frequency 121.500` + (tf ? ` · ${tf.n}: ${fq ? fq + ' MHz' : 'no frequency stored (add it under Airfields)'}` : '');
+  const fl = `Emergency frequency 121.500` + (tf ? ` · ${tf.n}: ${fq ? fq + ' MHz' : 'no frequency stored (add it under Airfields)'}` : '');
+  $('cFreq').textContent = fl;
+  if (CALL.ovOpen) { $('ovTxt').innerHTML = callEl.innerHTML; $('ovFreq').textContent = fl; }
+}
+
+// ---------- read-out panel over the top of the screen ----------
+function markOv() { $('ovDD').classList.toggle('on', cfg.callTo !== 'field'); $('ovFld').classList.toggle('on', cfg.callTo === 'field'); }
+function openOv() { CALL.ovOpen = true; $('callOv').style.display = 'block'; markOv(); setLive(); $('callOv').scrollTop = 0; }
+function closeOv() { CALL.ovOpen = false; $('callOv').style.display = 'none'; }
+function setCallTo(val) {
+  if (val === (cfg.callTo || 'dd')) return true;
+  if (CALL.edited && !confirm('Replace your edited text with the suggested text for this option?')) return false;
+  cfg.callTo = val; saveCfg(); $('cTo').value = val; regenCall(); markOv();
+  return true;
 }
 
 function regenCall() {
@@ -109,29 +122,33 @@ callEl.addEventListener('click', e => {
 $('cReset').addEventListener('click', () => {
   if (!CALL.edited || confirm('Replace your edited text with the suggested text?')) regenCall();
 });
-$('cTo').addEventListener('change', e => {
-  if (CALL.edited && !confirm('Replace your edited text with the suggested text for this option?')) { e.target.value = cfg.callTo || 'dd'; return; }
-  cfg.callTo = e.target.value; saveCfg(); regenCall();
-});
+$('cTo').addEventListener('change', e => { if (!setCallTo(e.target.value)) e.target.value = cfg.callTo || 'dd'; });
+$('ovDD').addEventListener('click', () => setCallTo('dd'));
+$('ovFld').addEventListener('click', () => setCallTo('field'));
+$('ovClose').addEventListener('click', closeOv);
+$('ovEdit').addEventListener('click', () => { closeOv(); $('callDet').open = true; $('callDet').scrollIntoView({ block: 'start' }); });
+$('ovOpen').addEventListener('click', openOv);
 function inputsChanged() {
-  cfg.callsign = $('cCs').value.trim().toUpperCase(); cfg.pob = $('cPob').value.trim(); saveCfg();
+  cfg.callsign = $('cCs').value.trim().toUpperCase(); cfg.pob = $('cPob').value.trim();
+  cfg.acType = $('cType').value.trim(); cfg.acPrefix = $('cPre').value.trim(); saveCfg();
   if (!CALL.edited) regenCall(); else $('cNote').textContent = 'The text below has been edited by hand: press "Reset to suggested text" to use the new callsign/POB.';
 }
 $('cCs').addEventListener('input', inputsChanged);
 $('cPob').addEventListener('input', inputsChanged);
-$('btnCallJump').addEventListener('click', () => { $('callDet').open = true; $('callDet').scrollIntoView({ block: 'start' }); });
+$('cType').addEventListener('input', inputsChanged);
+$('cPre').addEventListener('input', inputsChanged);
+$('btnCallJump').addEventListener('click', openOv);
 
-$('cCs').value = cfg.callsign || ''; $('cPob').value = cfg.pob || ''; $('cTo').value = cfg.callTo || 'dd';
+$('cCs').value = cfg.callsign || ''; $('cPob').value = cfg.pob || ''; $('cType').value = cfg.acType || ''; $('cPre').value = cfg.acPrefix || ''; $('cTo').value = cfg.callTo || 'dd'; markOv();
 let stored = null;
 try { stored = JSON.parse(localStorage.getItem(CALL.key) || 'null'); } catch (e) {}
 if (stored && stored.html) { callEl.innerHTML = stored.html; CALL.edited = true; } else callEl.innerHTML = callTemplate();
 setLive();
 
-// refresh values every second; open the text and offer a jump button when GPS is degraded
+// refresh values every second; offer the read-out button while monitoring (highlighted when GPS is degraded)
 setInterval(() => {
   setLive();
-  const bad = !!(S.running && S.level >= 2);
-  $('btnCallJump').style.display = bad ? '' : 'none';
-  if (bad && !CALL.opened) { $('callDet').open = true; CALL.opened = true; }
-  if (!bad) CALL.opened = false;
+  const running = !!S.running, bad = !!(running && S.level >= 2);
+  $('btnCallJump').style.display = running || bad ? '' : 'none';
+  $('btnCallJump').style.background = bad ? '#7a2a10' : '';
 }, 1000);

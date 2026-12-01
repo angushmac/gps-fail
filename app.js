@@ -9,7 +9,7 @@ const DEFAULTS = {
   warnGap: 5, poorGap: 10, lostGap: 20,
   acquire: 60,
   climbTas: 80, cruiseTas: 97, cruiseTol: 5, descTas: 105, speedsIas: false,
-  divRadius: 100, divCount: 5, magVar: null, mapRange: 'auto', drMode: 'cruise', callsign: '', pob: '', callTo: 'dd',
+  divRadius: 100, divCount: 5, magVar: null, mapRange: 'auto', drMode: 'cruise', callsign: '', pob: '', callTo: 'dd', acType: '', acPrefix: '',
   sound: true, speech: true, vibrate: true
 };
 let cfg = loadCfg();
@@ -292,6 +292,7 @@ function render() {
   // dead reckoning estimate (calculated in guide.js) when signal is poor/lost
   const dr = $('dr');
   const est = typeof drEstimate === 'function' ? drEstimate() : null;
+  document.querySelectorAll('.rt').forEach(e => { e.style.display = S.running && est ? 'none' : ''; });   // stale GPS tiles give way to the estimate
   if (S.running && est) {
     dr.style.display = 'block';
     $('drPos').innerHTML = fmtPos(est.lat, est.lon);

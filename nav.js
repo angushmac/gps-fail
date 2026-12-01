@@ -8,7 +8,7 @@ let FREQS = {};
 try { FREQS = JSON.parse(localStorage.getItem(FREQS_KEY) || '{}') || {}; } catch (e) { FREQS = {}; }
 const saveFreqs = () => { try { localStorage.setItem(FREQS_KEY, JSON.stringify(FREQS)); return true; } catch (e) { return false; } };
 // radio frequency for an airfield: its own entry, else from an imported frequencies file
-const ff = f => (f && (f.fr || FREQS[String(f.id || '').toUpperCase()])) || '';
+const ff = f => (f && (f.fr || FREQS[String(f.id || '').toUpperCase()] || FREQS[String(f.ix || '').toUpperCase()])) || '';
 const WIND_BAND_M = 244;            // only use samples within ~800 ft of current altitude
 const NAV = {
   vel: [], alt: [], vs: null, autoPhase: 'cruise', phase: 'cruise', override: null,
@@ -198,11 +198,15 @@ function renderDiv(now) {
   const keys = rows.map(r => r.f.lat + ',' + r.f.lon);
   const sig = keys.join('|');
   if (list.dataset.sig !== sig) {
-    list.innerHTML = rows.map((r, i) => `<div class="dv"><div class="dh"></div><div class="dd"></div>` +
-      `<div class="tb"><button class="sec mini" data-go="${keys[i]}">Go to</button></div></div>`).join('') + '<div class="note" data-foot></div>';
+    list.innerHTML = rows.map((r, i) => `<div class="dv" data-key="${keys[i]}">` +
+      `<div class="dh"><span class="dn"></span>. <b class="di"></b> <span class="dnm"></span></div>` +
+      `<div class="dd"><span class="d1"></span> nm · bearing <span class="d2"></span>°T · <b>steer <span class="d3"></span></b> · ~<span class="d4"></span> min<span class="d5"></span><b class="d6"></b></div>` +
+      `<div class="gobtn">Go to</div></div>`).join('') + '<div class="note" data-foot></div>';
     list.dataset.sig = sig;
   }
   const els = list.querySelectorAll('.dv');
+  // only the text inside persistent elements is updated, so a tap on a row is never lost to a re-draw
+  const put = (el, c, v) => { const x = el.querySelector(c); if (x.textContent !== v) x.textContent = v; };
   rows.forEach((r, i) => {
     const el = els[i], sel = !!(tg && tg.lat === r.f.lat && tg.lon === r.f.lon);
     const st = steer(r.brg, tas, w);
@@ -210,11 +214,12 @@ function renderDiv(now) {
     const mins = r.nm / gs * 60;
     const magTxt = mv != null ? ` / ${p3(hdg - mv)}°M` : '';
     el.classList.toggle('sel', sel);
-    el.querySelector('.dh').innerHTML = `${i + 1}. <b>${esc(r.f.id || '')}</b> ${esc(r.f.n)}`;
-    el.querySelector('.dd').innerHTML = `${r.nm.toFixed(1)} nm · bearing ${p3(r.brg)}°T · <b>steer ${p3(hdg)}°T${magTxt}</b> · ~${Math.max(1, Math.round(mins))} min` +
-      `${r.f.e != null && r.f.e !== '' ? ' · elev ' + esc(r.f.e) + ' ft' : ''}${ff(r.f) ? ' · <b>' + esc(ff(r.f)) + ' MHz</b>' : ''}`;
-    const b = el.querySelector('button'); const bt = sel ? 'Going here' : 'Go to';
-    if (b.textContent !== bt) b.textContent = bt;
+    put(el, '.dn', String(i + 1)); put(el, '.di', r.f.id || ''); put(el, '.dnm', r.f.n || '');
+    put(el, '.d1', r.nm.toFixed(1)); put(el, '.d2', p3(r.brg)); put(el, '.d3', `${p3(hdg)}°T${magTxt}`);
+    put(el, '.d4', String(Math.max(1, Math.round(mins))));
+    put(el, '.d5', r.f.e != null && r.f.e !== '' ? ` · elev ${r.f.e} ft` : '');
+    put(el, '.d6', ff(r.f) ? ` · ${ff(r.f)} MHz` : '');
+    put(el, '.gobtn', sel ? 'Going here: tap to keep' : 'Go to ' + (r.f.id || r.f.n));
   });
   list.querySelector('[data-foot]').innerHTML = w
       ? `Wind used: ${p3(w.from)}° / ${Math.round(w.spd)} kt (${w.conf}${S.level >= 2 ? ', frozen at ' + ageStr((now - w.at) / 1000) + ' old' : ''}, ±${cfg.cruiseTol} kt). Steer uses cruise ${Math.round(cfg.cruiseTas)} kt IAS (about ${Math.round(tas)} kt TAS here). Check each field's status, runway and PPR before use.`
@@ -298,7 +303,7 @@ function parseFieldText(text, countries) {
   const iLat = find(['latitude_deg', 'lat', 'latitude']), iLon = find(['longitude_deg', 'lon', 'lng', 'longitude']);
   if (iLat < 0 || iLon < 0) throw new Error('Could not find latitude/longitude columns');
   const iName = find(['name']), iElev = find(['elevation_ft', 'elev_ft', 'elev', 'elevation']);
-  const iType = find(['type']), iCty = find(['iso_country', 'country']), iFreq = find(['frequency', 'freq', 'frequency_mhz']);
+  const iType = find(['type']), iCty = find(['iso_country', 'country']), iFreq = find(['frequency', 'freq', 'frequency_mhz']), iIdent = find(['ident']);
   const idCols = ['icao_code', 'gps_code', 'local_code', 'icao', 'id', 'code', 'ident'].map(n => h.indexOf(n)).filter(i => i >= 0);
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
@@ -309,7 +314,7 @@ function parseFieldText(text, countries) {
     if (iType >= 0) { const ty = (row[iType] || '').toLowerCase(); if (ty === 'heliport' || ty === 'closed' || ty === 'balloonport' || ty === 'seaplane_base') continue; }
     if (countries.length && iCty >= 0 && !countries.includes((row[iCty] || '').toUpperCase())) continue;
     let id = ''; for (const i of idCols) { if (row[i] && row[i].trim()) { id = row[i].trim(); break; } }
-    out.push({ n: iName >= 0 ? row[iName] : (id || 'Airfield'), id, lat, lon, e: iElev >= 0 ? row[iElev] : '', fr: iFreq >= 0 ? (row[iFreq] || '').trim() : '' });
+    out.push({ n: iName >= 0 ? row[iName] : (id || 'Airfield'), id, lat, lon, e: iElev >= 0 ? row[iElev] : '', fr: iFreq >= 0 ? (row[iFreq] || '').trim() : '', ix: iIdent >= 0 ? (row[iIdent] || '').trim() : '' });
   }
   return { out, total };
 }
@@ -449,8 +454,8 @@ function arrow(g, x1, y1, x2, y2, col, lw) {
 
 // Wind triangle: cruise airspeed along the current heading, plus the wind, giving the ground vector.
 function drawWindInset(g, x, y, bw, bh) {
-  g.fillStyle = 'rgba(14,22,38,.92)'; g.strokeStyle = '#2b3a58'; g.lineWidth = 1;
-  g.fillRect(x, y, bw, bh); g.strokeRect(x + .5, y + .5, bw - 1, bh - 1);
+  g.strokeStyle = 'rgba(111,130,168,.55)'; g.lineWidth = 1; g.setLineDash([3, 3]);   // transparent: airfields behind it stay visible
+  g.strokeRect(x + .5, y + .5, bw - 1, bh - 1); g.setLineDash([]);
   const l = S.last, w = NAV.wind;
   const altFt = l && l.alt != null ? l.alt * FT : null;
   const tas = tasFor('cruise', altFt);
@@ -554,7 +559,7 @@ function drawDivMap(ref, rows, now) {
   drawWindInset(g, bxx, byy, bw, bh);   // drawn before the airfields so they stay visible on top
 
   // airfields
-  const placed = [inset]; let off = 0;
+  const placed = []; let off = 0;
   g.font = 'bold 12px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
   rows.forEach((r, i) => {
     if (r.nm > R) { off++; return; }
