@@ -134,6 +134,8 @@ function calcWind(now) {
 function refPosition(now) {
   const l = S.last;
   if (!l) return null;
+  const d = typeof drCurrent === 'function' ? drCurrent(now) : null;   // dead-reckoned position (guide.js), if GPS is degraded
+  if (d) return { lat: d.lat, lon: d.lon, est: true, dt: d.dt, unc: d.unc };
   const dt = (now - l.at) / 1000;
   let gsKt = null, trk = null;
   const recent = NAV.vel.filter(v => v.t <= l.at && l.at - v.t <= 10000);
@@ -168,35 +170,49 @@ function renderDiv(now) {
   card.classList.toggle('alert', auto);
   $('divMap').style.display = 'none';
   const list = $('divList'), hdr = $('divHdr');
+  const setNote = html => { list.dataset.sig = ''; list.innerHTML = html; };
   const ref = refPosition(now);
-  if (!ref) { hdr.textContent = ''; list.innerHTML = '<div class="note">No position yet.</div>'; return; }
+  if (!ref) { hdr.textContent = ''; setNote('<div class="note">No position yet.</div>'); return; }
   if (!FIELDS.length) {
     hdr.textContent = '';
-    list.innerHTML = '<div class="note">No airfields loaded. Open "Airfields" below to import data.</div>';
+    setNote('<div class="note">No airfields loaded. Open "Airfields" below to import data.</div>');
     return;
   }
   hdr.textContent = ref.est
     ? `From estimated position (dead reckoning, rough ±${ref.unc.toFixed(1)} nm after ${ageStr(ref.dt)})`
     : `From last fix${ref.dt > 5 ? ' (' + ageStr(ref.dt) + ' old)' : ''}`;
   const rows = nearestFields(ref, cfg.divRadius, Math.min(10, Math.max(1, Math.round(cfg.divCount) || 5)));
-  if (!rows.length) { list.innerHTML = `<div class="note">No airfields within ${cfg.divRadius} nm.</div>`; return; }
+  if (!rows.length) { setNote(`<div class="note">No airfields within ${cfg.divRadius} nm.</div>`); return; }
   const altFt = S.last && S.last.alt != null ? S.last.alt * FT : null;
   const tas = tasFor('cruise', altFt);
   const w = NAV.wind;
   const mv = cfg.magVar != null && !isNaN(cfg.magVar) ? cfg.magVar : null;
-  list.innerHTML = rows.map((r, i) => {
+  const tg = typeof GD !== 'undefined' ? GD.target : null;
+  // rebuild the rows only when the set of airfields changes, so the Go to buttons stay put and taps are not lost
+  const keys = rows.map(r => r.f.lat + ',' + r.f.lon);
+  const sig = keys.join('|');
+  if (list.dataset.sig !== sig) {
+    list.innerHTML = rows.map((r, i) => `<div class="dv"><div class="dh"></div><div class="dd"></div>` +
+      `<div class="tb"><button class="sec mini" data-go="${keys[i]}">Go to</button></div></div>`).join('') + '<div class="note" data-foot></div>';
+    list.dataset.sig = sig;
+  }
+  const els = list.querySelectorAll('.dv');
+  rows.forEach((r, i) => {
+    const el = els[i], sel = !!(tg && tg.lat === r.f.lat && tg.lon === r.f.lon);
     const st = steer(r.brg, tas, w);
     const hdg = st ? st.hdg : r.brg, gs = st ? st.gs : tas;
     const mins = r.nm / gs * 60;
     const magTxt = mv != null ? ` / ${p3(hdg - mv)}°M` : '';
-    return `<div class="dv"><div class="dh">${i + 1}. <b>${esc(r.f.id || '')}</b> ${esc(r.f.n)}</div>` +
-      `<div class="dd">${r.nm.toFixed(1)} nm · bearing ${p3(r.brg)}°T · <b>steer ${p3(hdg)}°T${magTxt}</b> · ~${Math.max(1, Math.round(mins))} min` +
-      `${r.f.e != null && r.f.e !== '' ? ' · elev ' + esc(r.f.e) + ' ft' : ''}</div></div>`;
-  }).join('') +
-    `<div class="note">${w
-      ? `Wind used: ${p3(w.from)}° / ${Math.round(w.spd)} kt (${w.conf}${S.level >= 2 ? ', frozen at ' + ageStr((now - w.at) / 1000) + ' old' : ''}, ±${cfg.cruiseTol} kt). `
-      : 'No wind estimate yet: assuming calm, so headings are unadjusted. '}` +
-    `Steer uses cruise TAS ${Math.round(tas)} kt. Check each field's status, runway and PPR before use.</div>`;
+    el.classList.toggle('sel', sel);
+    el.querySelector('.dh').innerHTML = `${i + 1}. <b>${esc(r.f.id || '')}</b> ${esc(r.f.n)}`;
+    el.querySelector('.dd').innerHTML = `${r.nm.toFixed(1)} nm · bearing ${p3(r.brg)}°T · <b>steer ${p3(hdg)}°T${magTxt}</b> · ~${Math.max(1, Math.round(mins))} min` +
+      `${r.f.e != null && r.f.e !== '' ? ' · elev ' + esc(r.f.e) + ' ft' : ''}`;
+    const b = el.querySelector('button'); const bt = sel ? 'Going here' : 'Go to';
+    if (b.textContent !== bt) b.textContent = bt;
+  });
+  list.querySelector('[data-foot]').innerHTML = w
+      ? `Wind used: ${p3(w.from)}° / ${Math.round(w.spd)} kt (${w.conf}${S.level >= 2 ? ', frozen at ' + ageStr((now - w.at) / 1000) + ' old' : ''}, ±${cfg.cruiseTol} kt). Steer uses cruise TAS ${Math.round(tas)} kt. Check each field's status, runway and PPR before use.`
+      : `No wind estimate yet: assuming calm, so headings are unadjusted. Steer uses cruise TAS ${Math.round(tas)} kt. Check each field's status, runway and PPR before use.`;
   drawDivMap(ref, rows, now);
 }
 
@@ -451,6 +467,12 @@ function drawDivMap(ref, rows, now) {
   const g = cv.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.setLineDash([]);
+  const tgt = typeof GD !== 'undefined' ? GD.target : null;
+  const isT = f => !!(tgt && f.lat === tgt.lat && f.lon === tgt.lon);
+  if (tgt && !rows.some(r => isT(r.f))) {
+    const rb = distBrg(ref.lat, ref.lon, tgt.lat, tgt.lon);
+    rows = rows.concat([{ f: tgt, nm: rb.nm, brg: rb.brg }]);
+  }
   const sel = parseFloat(cfg.mapRange);
   const far = rows.length ? Math.max(...rows.map(r => r.nm)) : 10;
   const R = !isNaN(sel) ? sel : niceRange(far * 1.12);
@@ -510,13 +532,15 @@ function drawDivMap(ref, rows, now) {
   rows.forEach((r, i) => {
     if (r.nm > R) { off++; return; }
     const x = cx + r.nm * Math.sin(rad(r.brg)) * k, y = cy - r.nm * Math.cos(rad(r.brg)) * k;
-    const col = i === 0 ? '#7CFC9A' : '#ffd166';
-    if (i === 0) {
-      g.strokeStyle = 'rgba(124,252,154,.55)'; g.lineWidth = 1.5; g.setLineDash([5, 4]);
+    const isTg = isT(r.f);
+    const col = isTg ? '#4dd0ff' : (tgt ? '#ffd166' : (i === 0 ? '#7CFC9A' : '#ffd166'));
+    if (isTg || (!tgt && i === 0)) {
+      g.strokeStyle = isTg ? 'rgba(77,208,255,.8)' : 'rgba(124,252,154,.55)'; g.lineWidth = isTg ? 2 : 1.5; g.setLineDash([5, 4]);
       g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
     }
-    g.fillStyle = col; g.beginPath(); g.arc(x, y, 5, 0, 2 * Math.PI); g.fill();
-    const t = `${i + 1} ${r.f.id || String(r.f.n).slice(0, 10)} ${r.nm.toFixed(0)}nm`;
+    g.fillStyle = col; g.beginPath(); g.arc(x, y, isTg ? 7 : 5, 0, 2 * Math.PI); g.fill();
+    if (isTg) { g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 11, 0, 2 * Math.PI); g.stroke(); }
+    const t = `${isTg ? 'GO' : i + 1} ${r.f.id || String(r.f.n).slice(0, 10)} ${r.nm.toFixed(0)}nm`;
     const tw = g.measureText(t).width;
     const cands = [[x + 8, y - 7], [x - 8 - tw, y - 7], [x - tw / 2, y - 24], [x - tw / 2, y + 9]];
     let pick = cands[0];

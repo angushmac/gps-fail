@@ -9,7 +9,7 @@ const DEFAULTS = {
   warnGap: 5, poorGap: 10, lostGap: 20,
   acquire: 60,
   climbTas: 80, cruiseTas: 97, cruiseTol: 5, descTas: 105, speedsIas: false,
-  divRadius: 100, divCount: 5, magVar: null, mapRange: 'auto',
+  divRadius: 100, divCount: 5, magVar: null, mapRange: 'auto', drMode: 'cruise',
   sound: true, speech: true, vibrate: true
 };
 let cfg = loadCfg();
@@ -26,7 +26,7 @@ const S = {
   running: false, watchId: null, startedAt: 0, lastFixAt: 0, last: null,
   samples: [], track: [], fixes: 0, errors: 0, lastErr: null,
   level: 0, lowerSince: 0, lastAlertAt: 0, override: null,
-  acquiring: false, reasons: [], gap: 0, wake: null, lagBase: null, lastTs: 0, stale: 0, staleRun: 0
+  acquiring: false, reasons: [], gap: 0, wake: null, lagBase: null, lastTs: 0, stale: 0, staleRun: 0, sim: false, truth: null
 };
 
 // ---------- helpers ----------
@@ -139,6 +139,7 @@ function start() {
   S.level = 0; S.lowerSince = 0; S.lastAlertAt = 0;
   if (typeof navReset === 'function') navReset();
   if (typeof tracksBegin === 'function') tracksBegin();
+  if (typeof guideReset === 'function') guideReset();
   S.watchId = navigator.geolocation.watchPosition(onFix, onErr, {
     enableHighAccuracy: true, maximumAge: 0, timeout: 15000
   });
@@ -157,6 +158,8 @@ function stop() {
 
 function onFix(p) {
   const now = Date.now(), c = p.coords;
+  // test mode: pretend GPS has failed, but remember where we really are so dead reckoning can be checked
+  if (S.sim) { S.truth = { lat: c.latitude, lon: c.longitude, at: now }; return; }
   // Ignore repeated or stale positions that some phones keep re-delivering when the receiver has lost the signal.
   const ts = p.timestamp || now, lag = now - ts;
   if (S.lagBase == null || lag < S.lagBase) S.lagBase = lag;
@@ -175,6 +178,7 @@ function onFix(p) {
   };
   S.samples.push({ t: now, acc: c.accuracy });
   if (typeof navOnFix === 'function') navOnFix(p, now);
+  if (typeof guideOnFix === 'function') guideOnFix(p, now);
   while (S.samples.length && now - S.samples[0].t > 600000) S.samples.shift();
   S.track.push([p.timestamp || now, c.latitude, c.longitude, c.altitude, c.accuracy, c.speed]);
   if (typeof tracksOnFix === 'function') tracksOnFix(S.track[S.track.length - 1]);
@@ -285,16 +289,13 @@ function render() {
   $('vErr').textContent = S.errors;
   $('pos').innerHTML = l ? `${fmtPos(l.lat, l.lon)}<br><span class="note">fix at ${hhmmss(l.at)}</span>` : '–';
 
-  // dead reckoning when signal is poor/lost
+  // dead reckoning estimate (calculated in guide.js) when signal is poor/lost
   const dr = $('dr');
-  if (S.running && l && (S.level >= 2 || (now - l.at) / 1000 >= cfg.warnGap) && l.spd != null && l.spd > 2 && l.hdg != null && !isNaN(l.hdg)) {
-    const dt = (now - l.at) / 1000, dist = l.spd * dt;
-    const [la, lo] = destPoint(l.lat, l.lon, l.hdg, dist);
+  const est = typeof drEstimate === 'function' ? drEstimate() : null;
+  if (S.running && est) {
     dr.style.display = 'block';
-    $('drPos').innerHTML = fmtPos(la, lo);
-    $('drNote').textContent =
-      `Estimate only: assumes ${Math.round(l.spd * 1.94384)} kt on ${String(Math.round(l.hdg)).padStart(3, '0')}°T held for ${Math.round(dt)} s ` +
-      `(${(dist / 1852).toFixed(1)} nm since last fix). Ignores wind changes and turns.`;
+    $('drPos').innerHTML = fmtPos(est.lat, est.lon);
+    $('drNote').textContent = est.note;
   } else {
     dr.style.display = 'none';
   }

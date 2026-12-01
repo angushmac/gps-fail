@@ -1,0 +1,302 @@
+'use strict';
+// "Go to" guidance + dead reckoning (DR) when GPS is degraded. Loaded after nav.js.
+// Uses: S, cfg, DEFAULTS, saveCfg, NAV, FIELDS, tasFor, steer, distBrg, destPoint, KT, FT, NMI, p3, ageStr, esc, rad, deg, mean, pad, log, showMsg, $
+
+const GD = {
+  target: null, attached: false,
+  comp: { h: null, at: 0, acc: null, flat: true, sx: 0, sy: 0 },
+  cOffH: 0, cOffT: 0, offN: 0,        // compass offsets learned from GPS while it is good (heading / track)
+  hist: [], good: null, dr: null, frozen: null, lastRender: 0
+};
+try {
+  const t = JSON.parse(localStorage.getItem('gpswatch.target') || 'null');
+  if (t && isFinite(t.lat) && isFinite(t.lon)) GD.target = t;
+} catch (e) {}
+
+const w360 = x => ((x % 360) + 360) % 360;
+const angDiff = d => ((d % 360) + 540) % 360 - 180;
+const hasVar = () => cfg.magVar != null && !isNaN(cfg.magVar);
+const toTrue = m => w360(m + (hasVar() ? cfg.magVar : 0));      // magnetic -> true (variation east positive)
+const toMagIf = tr => hasVar() ? w360(tr - cfg.magVar) : tr;     // display unit follows whether variation is set
+const unitCh = () => hasVar() ? 'M' : 'T';
+const hhmm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
+const fmtMin = m => m < 1 ? '<1 min' : m < 60 ? Math.round(m) + ' min' : Math.floor(m / 60) + 'h' + pad(Math.round(m % 60));
+const tasNow = () => tasFor('cruise', (GD.good && GD.good.alt != null ? GD.good.alt : (S.last && S.last.alt)) != null
+  ? (GD.good && GD.good.alt != null ? GD.good.alt : S.last.alt) * FT : null);
+
+// ---------- target ----------
+function saveTarget() { try { localStorage.setItem('gpswatch.target', JSON.stringify(GD.target)); } catch (e) {} }
+function setTarget(f) {
+  GD.target = { id: f.id || '', n: f.n, lat: f.lat, lon: f.lon, e: f.e };
+  saveTarget(); startCompass(); log('Going to ' + (f.id || f.n));
+  renderGuide(Date.now()); navRender();
+  $('navCard').scrollIntoView({ block: 'start' });
+}
+function cancelTarget() { GD.target = null; saveTarget(); log('Go-to cancelled'); renderGuide(Date.now()); navRender(); }
+
+// ---------- compass (phone flat, top of phone pointing forward) ----------
+const compassOk = now => GD.comp.h != null && now - GD.comp.at < 2500 && GD.comp.flat;
+
+function onOri(e) {
+  let h = null, acc = null;
+  if (e.webkitCompassHeading != null && !isNaN(e.webkitCompassHeading)) { h = e.webkitCompassHeading; acc = e.webkitCompassAccuracy; }
+  else if ((e.absolute === true || e.type === 'deviceorientationabsolute') && e.alpha != null) h = w360(360 - e.alpha);
+  if (h == null) return;
+  const c = GD.comp, now = Date.now(), r = rad(h);
+  c.flat = e.beta == null || (Math.abs(e.beta) < 30 && Math.abs(e.gamma) < 30);
+  if (c.h == null || now - c.at > 2500) { c.sx = Math.cos(r); c.sy = Math.sin(r); }
+  else { c.sx += 0.25 * (Math.cos(r) - c.sx); c.sy += 0.25 * (Math.sin(r) - c.sy); }
+  c.h = w360(deg(Math.atan2(c.sy, c.sx))); c.at = now; c.acc = acc;
+  if (GD.target && now - GD.lastRender > 250) renderGuide(now);
+}
+
+function attachCompass() {
+  if (GD.attached) return;
+  GD.attached = true;
+  window.addEventListener('deviceorientationabsolute', onOri, true);
+  window.addEventListener('deviceorientation', onOri, true);
+}
+// iPhones need a tap to grant motion access; other phones just start sending data once listeners are attached.
+function startCompass() {
+  attachCompass();
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission()
+        .then(r => { if (r !== 'granted' && GD.comp.h == null) $('gMsg').textContent = 'Compass permission was refused (iPhone: Settings > Safari > Motion & Orientation Access).'; })
+        .catch(() => {});
+    }
+  } catch (err) {}
+  setTimeout(() => { if (GD.comp.h == null) $('gMsg').textContent = 'No compass data from this phone or browser. Guidance will use GPS track and last heading only.'; else $('gMsg').textContent = ''; }, 4000);
+}
+
+// ---------- measured speed / track ----------
+function measured(t) {
+  const a = GD.hist.filter(h => h.t <= t && t - h.t <= 10000);
+  if (!a.length) return null;
+  const ge = mean(a.map(h => h.gs * Math.sin(rad(h.trk)))), gn = mean(a.map(h => h.gs * Math.cos(rad(h.trk))));
+  return { gs: Math.hypot(ge, gn), trk: w360(deg(Math.atan2(ge, gn))) };
+}
+
+function guideReset() {
+  GD.hist = []; GD.good = null; GD.dr = null; GD.frozen = null;
+  GD.cOffH = 0; GD.cOffT = 0; GD.offN = 0;
+  S.sim = false; S.truth = null;
+  const b = $('btnSim'); if (b) { b.textContent = 'Simulate GPS loss (test)'; b.classList.remove('stop'); }
+}
+
+function guideOnFix(p, now) {
+  const c = p.coords;
+  if (c.accuracy <= cfg.poorAcc) GD.good = { lat: c.latitude, lon: c.longitude, at: now, alt: c.altitude };
+  if (c.speed != null && c.speed * KT >= 1 && c.heading != null && !isNaN(c.heading)) {
+    GD.hist.push({ t: now, gs: c.speed * KT, trk: c.heading });
+    while (GD.hist.length && now - GD.hist[0].t > 60000) GD.hist.shift();
+  }
+}
+
+// ---------- dead reckoning ----------
+function drVel(now) {
+  const f = GD.frozen, ok = compassOk(now), w = NAV.wind, tas = tasNow();
+  if (cfg.drMode === 'measured') {
+    if (!f || f.gs == null) return null;
+    let trk, src;
+    if (ok) { trk = w360(toTrue(GD.comp.h) + GD.cOffT); src = 'compass + last measured speed'; }
+    else if (f.trk != null) { trk = f.trk; src = 'last track + last measured speed'; }
+    else return null;
+    return { e: f.gs * Math.sin(rad(trk)), n: f.gs * Math.cos(rad(trk)), gs: f.gs, trk, src };
+  }
+  let hdg, src;
+  if (ok) { hdg = w360(toTrue(GD.comp.h) + GD.cOffH); src = 'compass'; }
+  else if (f && f.hdg != null) { hdg = f.hdg; src = 'last heading'; }
+  else return null;
+  const e = tas * Math.sin(rad(hdg)) + (w ? w.e : 0), n = tas * Math.cos(rad(hdg)) + (w ? w.n : 0);
+  return { e, n, gs: Math.hypot(e, n), trk: w360(deg(Math.atan2(e, n))), hdg,
+    src: `${src} + cruise ${Math.round(tas)} kt + ${w ? 'wind ' + p3(w.from) + '/' + Math.round(w.spd) : 'no wind estimate (assumed calm)'}` };
+}
+
+function drStep(dt, now) {
+  const d = GD.dr, v = drVel(now);
+  if (!v) { d.noData = true; d.tAt = now; return; }
+  d.noData = false;
+  const dm = Math.hypot(v.e, v.n) / KT * dt;
+  const [la, lo] = destPoint(d.lat, d.lon, w360(deg(Math.atan2(v.e, v.n))), dm);
+  d.lat = la; d.lon = lo; d.dist += dm / NMI; d.v = v; d.tAt = now;
+}
+
+function drActivate(now) {
+  const a = GD.good || (S.last ? { lat: S.last.lat, lon: S.last.lon, at: S.last.at, alt: S.last.alt } : null);
+  if (!a) return;
+  const m = measured(a.at), w = NAV.wind;
+  const trk = m ? m.trk : (S.last && S.last.hdg != null && !isNaN(S.last.hdg) && S.last.spd > 0.5 ? S.last.hdg : null);
+  const gs = m ? m.gs : (S.last && S.last.spd != null ? S.last.spd * KT : null);
+  let hdg = trk;
+  if (trk != null) { const st = steer(trk, tasNow(), w); if (st) hdg = st.hdg; }
+  GD.frozen = { gs, trk, hdg };
+  GD.dr = { lat: a.lat, lon: a.lon, t0: a.at, tAt: a.at, dist: 0, v: null, noData: false };
+  drStep(Math.min(3600, Math.max(0, (now - a.at) / 1000)), now);
+  log('Dead reckoning started');
+}
+
+function drCurrent(now) {
+  const d = GD.dr;
+  return d ? { lat: d.lat, lon: d.lon, dt: (now - d.t0) / 1000, unc: 0.3 + 0.1 * d.dist } : null;
+}
+
+function drEstimate() {
+  const d = GD.dr, now = Date.now();
+  if (!d) return null;
+  let note = d.noData
+    ? 'No heading data for dead reckoning: enable the compass, or fly on and use the last known position.'
+    : `Dead reckoning for ${ageStr((now - d.t0) / 1000)}: ${d.v ? d.v.src : ''}. About ${d.dist.toFixed(1)} nm since the last good fix; position uncertain by roughly ±${(0.3 + 0.1 * d.dist).toFixed(1)} nm (rule of thumb only).`;
+  if (S.sim && S.truth) note += ` TEST: real GPS is ${distBrg(d.lat, d.lon, S.truth.lat, S.truth.lon).nm.toFixed(2)} nm from this estimate.`;
+  return { lat: d.lat, lon: d.lon, note };
+}
+
+// ---------- 1 Hz tick ----------
+function guideTick() {
+  const now = Date.now();
+  const gap = S.lastFixAt ? (now - S.lastFixAt) / 1000 : (S.running ? (now - S.startedAt) / 1000 : 0);
+  const degraded = !!(S.running && S.last && (S.level >= 2 || gap >= cfg.warnGap));
+  if (degraded) {
+    if (!GD.dr) drActivate(now);
+    else drStep(Math.min(10, (now - GD.dr.tAt) / 1000), now);
+  } else {
+    if (GD.dr) { GD.dr = null; log('Dead reckoning ended (GPS back)'); }
+    // learn how the phone compass relates to GPS while GPS is good
+    if (S.running && compassOk(now)) {
+      const m = measured(now);
+      if (m && m.gs >= 8) {
+        const compT = toTrue(GD.comp.h), w = NAV.wind;
+        const dT = angDiff(m.trk - compT);
+        const st = m.gs >= 20 ? steer(m.trk, tasNow(), w) : null;
+        const dH = angDiff((st ? st.hdg : m.trk) - compT);
+        if (GD.offN === 0) { GD.cOffT = dT; GD.cOffH = dH; }
+        else { GD.cOffT = w360(GD.cOffT + 0.05 * angDiff(dT - GD.cOffT)); GD.cOffH = w360(GD.cOffH + 0.05 * angDiff(dH - GD.cOffH)); }
+        GD.cOffT = angDiff(GD.cOffT); GD.cOffH = angDiff(GD.cOffH);
+        GD.offN++;
+      }
+    }
+  }
+  renderGuide(now);
+}
+
+// ---------- guidance display ----------
+function drawDial(cur, desired) {
+  const cv = $('gDial'), dpr = window.devicePixelRatio || 1, s = 150;
+  if (cv.width !== s * dpr || cv.height !== s * dpr) { cv.width = s * dpr; cv.height = s * dpr; }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, s, s);
+  const c = s / 2, R = 60, base = cur == null ? 0 : cur;
+  const pt = (a, r) => [c + Math.sin(rad(a - base)) * r, c - Math.cos(rad(a - base)) * r];
+  g.fillStyle = '#0e1626'; g.beginPath(); g.arc(c, c, R + 12, 0, 2 * Math.PI); g.fill();
+  g.strokeStyle = '#2b3a58'; g.lineWidth = 2; g.beginPath(); g.arc(c, c, R, 0, 2 * Math.PI); g.stroke();
+  g.lineWidth = 1;
+  for (let a = 0; a < 360; a += 10) {
+    const big = a % 30 === 0, p1 = pt(a, R), p2 = pt(a, R - (big ? 8 : 4));
+    g.strokeStyle = big ? '#6f82a8' : '#2b3a58'; g.beginPath(); g.moveTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); g.stroke();
+  }
+  g.font = 'bold 12px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([t, a]) => {
+    const p = pt(a, R - 17); g.fillStyle = t === 'N' ? '#ff6b6b' : '#8fa0c0'; g.fillText(t, p[0], p[1]);
+  });
+  if (desired != null) {
+    const p1 = pt(desired, R + 1), pA = pt(desired - 7, R + 11), pB = pt(desired + 7, R + 11);
+    g.fillStyle = '#7CFC9A'; g.beginPath(); g.moveTo(p1[0], p1[1]); g.lineTo(pA[0], pA[1]); g.lineTo(pB[0], pB[1]); g.closePath(); g.fill();
+    const q = pt(desired, R - 26); g.strokeStyle = 'rgba(124,252,154,.8)'; g.lineWidth = 2; g.beginPath(); g.moveTo(c, c); g.lineTo(q[0], q[1]); g.stroke();
+  }
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(c, c - 12); g.lineTo(c + 8, c + 10); g.lineTo(c, c + 5); g.lineTo(c - 8, c + 10); g.closePath(); g.fill();
+  g.fillStyle = cur == null ? '#555' : '#fff';   // lubber mark at top
+  g.beginPath(); g.moveTo(c, c - R - 13); g.lineTo(c + 5, c - R - 22); g.lineTo(c - 5, c - R - 22); g.closePath(); g.fill();
+}
+
+function renderGuide(now) {
+  GD.lastRender = now;
+  const card = $('navCard'), t = GD.target;
+  if (!t) { card.style.display = 'none'; return; }
+  card.style.display = 'block';
+  $('gTitle').textContent = (t.id ? t.id + ' · ' : '') + t.n + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '');
+  $('gMode').value = cfg.drMode || 'cruise';
+  const measuredMode = cfg.drMode === 'measured';
+  const l = S.last, dr = GD.dr, ok = compassOk(now);
+  const pos = dr ? { lat: dr.lat, lon: dr.lon } : (l ? { lat: l.lat, lon: l.lon } : null);
+  const u = unitCh();
+
+  // compass line
+  let comp;
+  if (GD.comp.h == null) comp = 'Compass: no data yet (tap Enable compass; iPhones ask permission)';
+  else if (!GD.comp.flat) comp = 'Compass: keep the phone FLAT, top pointing forward';
+  else if (now - GD.comp.at >= 2500) comp = 'Compass: no recent data';
+  else comp = `Compass reading ${p3(GD.comp.h)}°M${GD.comp.acc != null && GD.comp.acc >= 0 ? ' (±' + Math.round(GD.comp.acc) + '°)' : ''}`;
+  $('gComp').textContent = GD.comp.h != null ? 'Compass on' : 'Enable compass';
+
+  if (!pos) {
+    $('gSteer').textContent = '–'; $('gTurn').textContent = 'Waiting for a position: press Start.'; $('gTurn').style.color = '';
+    $('gNow').textContent = comp; ['gDist', 'gTime', 'gGs'].forEach(i => { $(i).textContent = '–'; }); $('gEta').textContent = ''; $('gSrc').textContent = '–';
+    drawDial(null, null); return;
+  }
+  const r = distBrg(pos.lat, pos.lon, t.lat, t.lon);
+  const w = NAV.wind, tas = tasNow(), m = measured(now);
+  let steerT = null, gs = null, bad = '';
+  if (measuredMode) {
+    steerT = r.brg;
+    gs = dr ? (dr.v ? dr.v.gs : (GD.frozen && GD.frozen.gs)) : (m ? m.gs : (l && l.spd != null ? l.spd * KT : null));
+  } else {
+    const st = steer(r.brg, tas, w);
+    if (st) { steerT = st.hdg; gs = st.gs; } else bad = 'Wind is too strong to hold this course at cruise speed.';
+  }
+  // current heading (true), and what we compare against
+  let cur = null, curSrc = '', desired = steerT;
+  if (ok) { cur = w360(toTrue(GD.comp.h) + (measuredMode ? GD.cOffT : GD.cOffH)); curSrc = 'phone compass'; }
+  else if (!dr && m) { cur = m.trk; curSrc = 'GPS track'; desired = r.brg; }
+
+  $('gSteer').textContent = steerT == null ? '–' : `${measuredMode ? 'TRACK' : 'STEER'} ${p3(toMagIf(steerT))}°${u}`;
+  let turn = '', col = '';
+  if (bad) { turn = bad; col = '#ff9a5c'; }
+  else if (r.nm < 0.4) { turn = 'ARRIVING: look for the field'; col = '#7CFC9A'; }
+  else if (cur != null && desired != null) {
+    const dlt = angDiff(desired - cur);
+    if (Math.abs(dlt) <= 3) { turn = 'ON COURSE'; col = '#7CFC9A'; }
+    else { turn = (dlt > 0 ? 'TURN RIGHT ' : 'TURN LEFT ') + Math.abs(Math.round(dlt)) + '°'; col = Math.abs(dlt) > 15 ? '#ff9a5c' : '#ffd166'; }
+  } else if (dr) { turn = 'No compass: turn guidance unavailable. Fly the heading above.'; col = '#ff9a5c'; }
+  $('gTurn').textContent = turn; $('gTurn').style.color = col;
+  $('gNow').textContent = (cur != null ? `Now ${p3(toMagIf(cur))}°${u} (${curSrc}). ` : '') + comp;
+
+  $('gDist').textContent = r.nm.toFixed(1);
+  if (gs != null && gs > 5) { const mins = r.nm / gs * 60; $('gTime').textContent = fmtMin(mins); $('gEta').textContent = 'ETA ' + hhmm(new Date(now + mins * 60000)); }
+  else { $('gTime').textContent = '–'; $('gEta').textContent = ''; }
+  $('gGs').textContent = gs != null ? Math.round(gs) : '–';
+  $('gSrc').textContent = dr ? `DR ${ageStr((now - dr.t0) / 1000)}` : 'GPS';
+
+  const notes = [];
+  if (dr) notes.push(drEstimate().note);
+  if (!hasVar()) notes.push('Magnetic variation is not set (Alert settings): headings are shown as TRUE and the compass is treated as true. Set it for magnetic headings.');
+  if (ok && GD.offN < 10 && !dr) notes.push('Learning how the phone compass compares with GPS: keep flying straight and level for a minute.');
+  else if (ok && GD.offN >= 10) notes.push(`Compass offset learned from GPS: ${GD.cOffH >= 0 ? '+' : ''}${Math.round(measuredMode ? GD.cOffT : GD.cOffH)}°.`);
+  if (!measuredMode && !w) notes.push('No wind estimate yet: assuming calm.');
+  if (S.sim && S.truth && pos) notes.push(`TEST: real GPS is ${distBrg(pos.lat, pos.lon, S.truth.lat, S.truth.lon).nm.toFixed(2)} nm from the position used here.`);
+  notes.push('Advisory only: cross-check with the aircraft compass and your charts. A phone compass in an aircraft can be disturbed by metal, engine and electrics.');
+  $('gNote').innerHTML = notes.map(n => '<div>' + esc(n) + '</div>').join('');
+  drawDial(cur == null ? null : toMagIf(cur), desired == null ? null : toMagIf(desired));
+}
+
+// ---------- wiring ----------
+$('divList').addEventListener('click', e => {
+  const b = e.target.closest('button[data-go]');
+  if (!b) return;
+  const f = FIELDS.find(x => (x.lat + ',' + x.lon) === b.dataset.go);
+  if (f) setTarget(f);
+});
+$('gCancel').addEventListener('click', cancelTarget);
+$('gComp').addEventListener('click', startCompass);
+$('gMode').addEventListener('change', e => { cfg.drMode = e.target.value; saveCfg(); renderGuide(Date.now()); });
+$('btnStart').addEventListener('click', startCompass);
+$('btnSim').addEventListener('click', () => {
+  if (!S.running && !S.sim) { showMsg('Press Start first, then simulate a GPS loss.'); return; }
+  S.sim = !S.sim; S.truth = null;
+  $('btnSim').textContent = S.sim ? 'SIMULATING GPS LOSS: tap to end' : 'Simulate GPS loss (test)';
+  $('btnSim').classList.toggle('stop', S.sim);
+  showMsg(S.sim ? 'TEST MODE: real GPS fixes are being ignored.' : '');
+  log(S.sim ? 'Simulated GPS loss started' : 'Simulated GPS loss ended');
+});
+attachCompass();
+setInterval(guideTick, 1000);
+renderGuide(Date.now());

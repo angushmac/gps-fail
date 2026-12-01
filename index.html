@@ -78,6 +78,17 @@
   .tk .tb{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
   #divMap{width:100%;height:auto;aspect-ratio:1/1;max-height:640px;display:none;border-radius:10px;margin:6px 0}
   input[type=search]{padding:7px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font:inherit;width:100%}
+  .dv.sel{border-left:4px solid #4dd0ff;padding-left:8px}
+  .dv .tb{display:flex;margin-top:4px}
+  .gh{display:flex;justify-content:space-between;align-items:center}
+  #navCard{border-color:#4dd0ff}
+  .gt{font-size:18px;font-weight:700;margin:2px 0 6px;word-break:break-word}
+  .gmain{display:grid;grid-template-columns:1fr 150px;gap:8px;align-items:center}
+  #gSteer{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+  #gTurn{font-size:20px;font-weight:700;margin-top:2px}
+  #gDial{width:150px;height:150px;display:block}
+  .gg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+  #gNote div{margin-top:4px}
 </style>
 </head>
 <body>
@@ -88,6 +99,28 @@
 
 <div id="status"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start to begin monitoring</div></div>
 <div id="msg"></div>
+
+<div class="card" id="navCard" style="display:none">
+  <div class="gh"><h2 style="margin:0">Going to</h2><button id="gCancel" class="sec mini">Cancel</button></div>
+  <div class="gt" id="gTitle"></div>
+  <div class="gmain">
+    <div><div id="gSteer">–</div><div id="gTurn"></div><div id="gNow" class="note"></div></div>
+    <canvas id="gDial" aria-label="Heading dial"></canvas>
+  </div>
+  <div class="gg">
+    <div class="m"><div class="l">Distance</div><div class="v"><span id="gDist">–</span> <small>nm</small></div></div>
+    <div class="m"><div class="l">Time to go</div><div class="v"><span id="gTime">–</span></div><div class="note" id="gEta"></div></div>
+    <div class="m"><div class="l">Speed used</div><div class="v"><span id="gGs">–</span> <small>kt</small></div></div>
+    <div class="m"><div class="l">Position from</div><div class="v" style="font-size:20px" id="gSrc">–</div></div>
+  </div>
+  <select id="gMode" aria-label="Speed source" style="width:100%;margin:6px 0">
+    <option value="cruise">Speed: stored cruise + wind (aircraft)</option>
+    <option value="measured">Speed: last measured (testing, e.g. car)</option>
+  </select>
+  <button id="gComp" class="sec" style="width:100%;margin-bottom:6px">Enable compass</button>
+  <div class="note" id="gMsg" style="color:#ffb4b4"></div>
+  <div class="note" id="gNote"></div>
+</div>
 
 <div class="grid">
   <div class="m"><div class="l">Accuracy</div><div class="v"><span id="vAcc">–</span> <small>m</small></div></div>
@@ -146,6 +179,7 @@
   <button id="btnTest" class="sec">Test alerts</button>
   <button id="btnDiv" class="sec">Nearest airfields</button>
 </div>
+<div class="row"><button id="btnSim" class="sec">Simulate GPS loss (test)</button></div>
 
 <details>
   <summary>Alert settings</summary>
@@ -209,7 +243,7 @@
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </div>
 
-<p class="note">GPS FAIL v4</p>
+<p class="note">GPS FAIL v5</p>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
@@ -220,6 +254,7 @@
 
 <script src="app.js"></script>
 <script src="nav.js"></script>
+<script src="guide.js"></script>
 <script src="tracks.js"></script>
 </body>
 </html>
