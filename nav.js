@@ -189,7 +189,7 @@ function renderDiv(now) {
   const auto = S.running && S.level >= 2 && !NAV.closed;
   if (!(auto || NAV.showDiv)) { card.style.display = 'none'; NAV.wasOpen = false; return; }
   if (!NAV.wasOpen) {            // the map has just appeared: start at 5 nm and bring it up under the status bar
-    NAV.wasOpen = true; cfg.mapRange = '5'; saveCfg();
+    NAV.wasOpen = true; if (!NAV.keepRange) { cfg.mapRange = '5'; saveCfg(); } NAV.keepRange = false;
     card.style.display = 'block';
     setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
   }
@@ -250,7 +250,8 @@ function renderDiv(now) {
 
 function renderWind(now) {
   const w = NAV.wind, chip = $('wChip');
-  $('wPhase').textContent = `${NAV.phase}${NAV.override ? ' (set)' : ' (auto)'}` + (NAV.vs != null ? ` · ${Math.round(NAV.vs / 10) * 10} fpm` : '');
+  const spd = NAV.phase === 'climb' ? cfg.climbTas : NAV.phase === 'descent' ? cfg.descTas : cfg.cruiseTas;
+  $('wPhase').textContent = `${NAV.phase}${NAV.override ? ' (set)' : ' (auto)'} · ${Math.round(spd)} kt IAS` + (NAV.vs != null ? ` · climb/descent rate ${Math.round(NAV.vs / 10) * 10} ft/min` : '');
   if (!w) {
     $('wBig').textContent = '–';
     chip.textContent = ''; chip.className = 'chip';
@@ -543,7 +544,7 @@ function drawDivMap(ref, rows, now) {
   [R / 2, R].forEach(rn => {
     g.setLineDash(rn === R ? [] : [4, 4]);
     g.beginPath(); g.arc(cx, cy, rn * k, 0, 2 * Math.PI); g.stroke();
-    g.fillText(fmtNm(rn) + ' nm', cx + rn * k * Math.SQRT1_2 + 3, cy + rn * k * Math.SQRT1_2 + 9);
+    g.fillText(fmtNm(rn) + ' nm', cx + rn * k * Math.SQRT1_2 + 3, cy - rn * k * Math.SQRT1_2 - 9);
   });
   g.setLineDash([]);
   g.strokeStyle = '#1c2840';
@@ -572,7 +573,10 @@ function drawDivMap(ref, rows, now) {
   if (ref.est && S.last) {
     const lx = px(S.last.lon), ly = py(S.last.lat);
     g.setLineDash([2, 5]); g.lineCap = 'round'; g.strokeStyle = '#ff8a3d'; g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(lx, ly); g.lineTo(cx, cy); g.stroke();
+    g.beginPath(); g.moveTo(lx, ly);
+    const tl = GD.dr && GD.dr.trail ? GD.dr.trail : [];
+    for (const q of tl) g.lineTo(px(q[1]), py(q[0]));
+    g.lineTo(cx, cy); g.stroke();
     g.setLineDash([]); g.lineCap = 'butt';
     g.strokeStyle = '#ff8a3d'; g.lineWidth = 2; g.beginPath(); g.arc(lx, ly, 4, 0, 2 * Math.PI); g.stroke();
     g.fillStyle = '#ff8a3d'; g.font = '11px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
@@ -585,7 +589,7 @@ function drawDivMap(ref, rows, now) {
   drawWindInset(g, bxx, byy, bw, bh);   // drawn before the airfields so they stay visible on top
 
   // airfields
-  const placed = []; let off = 0;
+  const placed = []; let off = 0; NAV.hits = [];
   g.font = 'bold 12px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
   rows.forEach((r, i) => {
     if (r.nm > R) { off++; return; }
@@ -609,6 +613,7 @@ function drawDivMap(ref, rows, now) {
       pick = c; break;
     }
     placed.push({ l: pick[0], t: pick[1], r: pick[0] + tw, b: pick[1] + 14 });
+    NAV.hits.push({ f: r.f, x, y, l: pick[0], t: pick[1], r: pick[0] + tw, b: pick[1] + 14 });
     g.fillStyle = col; g.fillText(t, pick[0], pick[1]);
   });
 

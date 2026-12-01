@@ -206,6 +206,8 @@ function trend() {
   return null;
 }
 
+const gapTxt = g => g < 90 ? Math.round(g) + ' s' : Math.round(g / 60) + ' min';
+
 function evaluate() {
   const now = Date.now();
   let lvl = 0, reasons = [], acquiring = false, testing = false;
@@ -223,9 +225,9 @@ function evaluate() {
     if (!S.lastFixAt && gap < cfg.acquire) {
       acquiring = true;
     } else {
-      if (gap >= cfg.lostGap) { lvl = 3; reasons.push(`No GPS fix for ${Math.round(gap)} s`); }
-      else if (gap >= cfg.poorGap) { lvl = 2; reasons.push(`No GPS fix for ${Math.round(gap)} s`); }
-      else if (gap >= cfg.warnGap) { lvl = 1; reasons.push(`No GPS update for ${Math.round(gap)} s`); }
+      if (gap >= cfg.lostGap) { lvl = 3; reasons.push(`No GPS fix for ${gapTxt(gap)}`); }
+      else if (gap >= cfg.poorGap) { lvl = 2; reasons.push(`No GPS fix for ${gapTxt(gap)}`); }
+      else if (gap >= cfg.warnGap) { lvl = 1; reasons.push(`No GPS update for ${gapTxt(gap)}`); }
 
       const acc = S.last ? S.last.acc : null;
       if (acc != null && gap < cfg.lostGap) {
@@ -264,7 +266,7 @@ function evaluate() {
 
 // ---------- rendering ----------
 function render() {
-  const st = $('status');
+  const st = $('status'), now0 = Date.now();
   st.className = '';
   if (!S.running && !S.override) {
     $('sBig').textContent = 'READY';
@@ -275,7 +277,10 @@ function render() {
     $('sSub').textContent = 'Waiting for first GPS fix…';
   } else {
     st.classList.add('lv' + S.level);
-    $('sBig').textContent = LEVELS[S.level];
+    // once compass dead-reckoning guidance is on screen: calmer flashing and a clearer title
+    const drc = typeof GD !== 'undefined' && S.level >= 2 && GD.target && GD.dr && compassOk(now0);
+    if (drc) st.classList.add('slow');
+    $('sBig').textContent = drc ? 'DR by COMPASS' : LEVELS[S.level];
     $('sSub').textContent = S.level === 0 ? 'Signal steady' : S.reasons.join(' · ');
   }
 

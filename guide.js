@@ -120,6 +120,8 @@ function drStep(dt, now) {
   const dm = Math.hypot(v.e, v.n) / KT * dt;
   const [la, lo] = destPoint(d.lat, d.lon, w360(deg(Math.atan2(v.e, v.n))), dm);
   d.lat = la; d.lon = lo; d.dist += dm / NMI; d.v = v; d.tAt = now;
+  const tl = d.trail[d.trail.length - 1];
+  if (!tl || distBrg(tl[0], tl[1], la, lo).nm >= 0.05) { d.trail.push([la, lo]); if (d.trail.length > 600) d.trail.shift(); }
 }
 
 function drActivate(now) {
@@ -131,7 +133,7 @@ function drActivate(now) {
   let hdg = trk;
   if (trk != null) { const st = steer(trk, tasNow(), w); if (st) hdg = st.hdg; }
   GD.frozen = { gs, trk, hdg };
-  GD.dr = { lat: a.lat, lon: a.lon, t0: a.at, tAt: a.at, dist: 0, v: null, noData: false };
+  GD.dr = { lat: a.lat, lon: a.lon, t0: a.at, tAt: a.at, dist: 0, v: null, noData: false, trail: [[a.lat, a.lon]] };
   drStep(Math.min(3600, Math.max(0, (now - a.at) / 1000)), now);
   log('Dead reckoning started');
 }
@@ -226,7 +228,8 @@ function renderGuide(now) {
   else if (!GD.comp.flat) comp = 'Compass: keep the phone FLAT, top pointing forward';
   else if (now - GD.comp.at >= 2500) comp = 'Compass: no recent data';
   else comp = `Compass reading ${p3(GD.comp.h)}°M${GD.comp.acc != null && GD.comp.acc >= 0 ? ' (±' + Math.round(GD.comp.acc) + '°)' : ''}`;
-  $('gComp').textContent = GD.comp.h != null ? 'Compass on' : 'Enable compass';
+  $('gComp').textContent = 'Enable compass';
+  $('gComp').style.display = GD.comp.h != null ? 'none' : '';
 
   if (!pos) {
     $('gSteer').textContent = '–'; $('gTurn').textContent = 'Waiting for a position: press Start.'; $('gTurn').style.color = '';
@@ -261,8 +264,15 @@ function renderGuide(now) {
   $('gNow').textContent = (cur != null ? `Now ${p3(toMagIf(cur))}°${u} (${curSrc}). ` : '') + comp;
 
   $('gDist').textContent = r.nm.toFixed(1);
-  if (gs != null && gs > 5) { const mins = r.nm / gs * 60; $('gTime').textContent = fmtMin(mins); $('gEta').textContent = 'ETA ' + hhmm(new Date(now + mins * 60000)); }
-  else { $('gTime').textContent = '–'; $('gEta').textContent = ''; }
+  // closing speed along the actual direction of travel: negative once the airfield is behind us
+  let cs = gs, behind = false;
+  const trvl = dr && dr.v ? { gs: dr.v.gs, trk: dr.v.trk } : (m ? { gs: m.gs, trk: m.trk } : null);
+  if (trvl && trvl.gs > 5 && trvl.trk != null) { cs = trvl.gs * Math.cos(rad(angDiff(r.brg - trvl.trk))); behind = cs < 0; }
+  if (cs != null && Math.abs(cs) > 5) {
+    const mins = r.nm / cs * 60;
+    $('gTime').textContent = behind ? '−' + fmtMin(-mins).replace('<1', '1') : fmtMin(mins);
+    $('gEta').textContent = behind ? 'Airfield is behind you' : 'ETA ' + hhmm(new Date(now + mins * 60000));
+  } else { $('gTime').textContent = '–'; $('gEta').textContent = behind ? 'Airfield is abeam' : ''; }
   $('gGs').textContent = gs != null ? Math.round(gs) : '–';
   $('gSrc').textContent = dr ? `DR ${ageStr((now - dr.t0) / 1000)}` : 'GPS';
 
@@ -286,13 +296,30 @@ $('divList').addEventListener('click', e => {
   if (f) setTarget(f);
 });
 $('gCancel').addEventListener('click', cancelTarget);
+$('gMap').addEventListener('click', () => {
+  const was = NAV.showDiv || (S.running && S.level >= 2 && !NAV.closed);
+  NAV.showDiv = true; NAV.closed = false; NAV.keepRange = true; navRender();
+  if (was) $('divCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+// tap an airfield symbol or label on the map to go there
+$('divMap').addEventListener('click', e => {
+  const rc = $('divMap').getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
+  let best = null, bd = 1e9;
+  for (const h of NAV.hits || []) {
+    const inBox = x >= h.l - 6 && x <= h.r + 6 && y >= h.t - 6 && y <= h.b + 6;
+    const d = Math.hypot(x - h.x, y - h.y);
+    const sc = inBox ? 0 : d <= 18 ? d : 1e9;
+    if (sc < bd) { bd = sc; best = h; }
+  }
+  if (best && bd < 1e9) setTarget(best.f);
+});
 $('gComp').addEventListener('click', startCompass);
 $('gMode').addEventListener('change', e => { cfg.drMode = e.target.value; saveCfg(); renderGuide(Date.now()); });
 $('btnStart').addEventListener('click', startCompass);
 $('btnSim').addEventListener('click', () => {
   if (!S.running && !S.sim) { showMsg('Press Start first, then simulate a GPS loss.'); return; }
   S.sim = !S.sim; S.truth = null;
-  $('btnSim').textContent = S.sim ? 'SIMULATING GPS LOSS: tap to end' : 'Simulate GPS loss (test)';
+  $('btnSim').textContent = S.sim ? 'END simulation' : 'Simulate GPS loss';
   $('btnSim').classList.toggle('stop', S.sim);
   showMsg(S.sim ? 'TEST MODE: real GPS fixes are being ignored.' : '');
   log(S.sim ? 'Simulated GPS loss started' : 'Simulated GPS loss ended');

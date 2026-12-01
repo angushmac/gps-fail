@@ -89,14 +89,15 @@ function setLive() {
   $('cFreq').textContent = fl;
   // big frequency buttons above the map
   const dd = cfg.callTo !== 'field';
-  $('fbDD').classList.toggle('on', dd); $('fbFld').classList.toggle('on', !dd);
-  $('fbName').textContent = tf ? (tf.id || tf.n) : 'Diversion airfield';
-  $('fbVal').textContent = tf ? (fq || 'no freq') : '–';
+  $('fbOne').classList.toggle('fld', !dd);
+  $('fbName').textContent = dd ? 'Distress & Diversion' : (tf ? (tf.id || tf.n) : 'Diversion airfield');
+  $('fbVal').textContent = dd ? '121.500' : (tf ? (fq || 'no freq') : '–');
+  $('fbSw').textContent = dd ? 'tap to switch to diversion airfield' : 'tap to switch to Distress & Diversion';
   if (CALL.ovOpen) { $('ovTxt').innerHTML = callEl.innerHTML; $('ovFreq').textContent = fl; }
 }
 
 // ---------- read-out panel over the top of the screen ----------
-function markOv() { $('fbDD').classList.toggle('on', cfg.callTo !== 'field'); $('fbFld').classList.toggle('on', cfg.callTo === 'field'); $('ovDD').classList.toggle('on', cfg.callTo !== 'field'); $('ovFld').classList.toggle('on', cfg.callTo === 'field'); }
+function markOv() { $('ovDD').classList.toggle('on', cfg.callTo !== 'field'); $('ovFld').classList.toggle('on', cfg.callTo === 'field'); }
 function openOv() { CALL.ovOpen = true; $('callOv').style.display = 'block'; markOv(); setLive(); $('callOv').scrollTop = 0; }
 function closeOv() { CALL.ovOpen = false; $('callOv').style.display = 'none'; }
 function setCallTo(val) {
@@ -141,8 +142,7 @@ $('cTo').addEventListener('change', e => { if (!setCallTo(e.target.value)) e.tar
 $('ovDD').addEventListener('click', () => setCallTo('dd'));
 $('ovFld').addEventListener('click', () => setCallTo('field'));
 $('ovClose').addEventListener('click', closeOv);
-$('fbDD').addEventListener('click', () => setCallTo('dd'));
-$('fbFld').addEventListener('click', () => setCallTo('field'));
+$('fbOne').addEventListener('click', () => setCallTo(cfg.callTo === 'field' ? 'dd' : 'field'));
 $('ovEdit').addEventListener('click', () => { closeOv(); $('callDet').open = true; $('callDet').scrollIntoView({ block: 'start' }); });
 $('ovOpen').addEventListener('click', openOv);
 function inputsChanged() {

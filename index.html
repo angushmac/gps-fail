@@ -134,12 +134,13 @@
   .wrow select{flex:0 0 52%;min-width:0}
   #divCard{scroll-margin-top:84px}
   #freqBar{display:flex;gap:8px;margin:4px 0 6px}
-  .fb{display:flex;flex-direction:column;align-items:center;padding:8px 6px;border:3px solid transparent;opacity:.55;color:#fff}
-  .fb .fl{font-size:12px;font-weight:600;line-height:1.2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .fb .fv{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15}
-  #fbDD{background:#c62828}
-  #fbFld{background:#2e8b2a}
-  .fb.on{opacity:1;border-color:#fff}
+  .fb{display:flex;flex-direction:column;align-items:center;width:100%;padding:8px 6px;border:3px solid #fff;color:#fff;background:#c62828}
+  .fb.fld{background:#2e8b2a}
+  .fb .fs{font-size:11px;opacity:.85}
+  #btnSim{flex:.55;font-size:12px;padding:8px 4px;line-height:1.15}
+  #status.slow.lv3{animation-duration:2.6s}
+  .fb .fl{font-size:15px;font-weight:600;line-height:1.2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fb .fv{font-size:44px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15}
   .mctl{display:flex;gap:6px;align-items:center;margin:6px 0}
   .mctl button{flex:1;padding:10px 4px;font-size:14px}
   #mapRng{flex:0 0 auto;font-weight:700;min-width:46px;text-align:center}
@@ -153,11 +154,11 @@
 </header>
 
 <div id="status"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start (below the wind panel) to begin</div>
-  <button id="btnCallJump" aria-label="Radio call read-out">📻<br>RADIO</button></div>
+  <button id="btnCallJump" aria-label="Radio call read-out">RADIO</button></div>
 <div id="msg"></div>
 
 <div class="card" id="navCard" style="display:none">
-  <div class="gh"><h2 style="margin:0">Going to</h2><button id="gCancel" class="sec mini">Cancel</button></div>
+  <div class="gh"><h2 style="margin:0">Going to</h2><span style="display:flex;gap:6px"><button id="gMap" class="sec mini">Map</button><button id="gCancel" class="sec mini">Cancel</button></span></div>
   <div class="gt" id="gTitle"></div>
   <div class="gmain">
     <div><div id="gSteer">–</div><div id="gTurn"></div><div id="gNow" class="note"></div></div>
@@ -198,8 +199,7 @@
 
 <div class="card" id="divCard"><h2>Nearest airfields</h2>
   <div id="freqBar">
-    <button id="fbDD" class="fb"><span class="fl">Distress &amp; Diversion</span><span class="fv">121.500</span></button>
-    <button id="fbFld" class="fb"><span class="fl" id="fbName">Diversion airfield</span><span class="fv" id="fbVal">–</span></button>
+    <button id="fbOne" class="fb"><span class="fl" id="fbName">Distress &amp; Diversion</span><span class="fv" id="fbVal">121.500</span><span class="fs" id="fbSw">tap to switch</span></button>
   </div>
   <canvas id="divMap" aria-label="North-up map of nearby airfields"></canvas>
   <div class="mctl">
@@ -237,11 +237,8 @@
 <div class="row">
   <button id="btnStart">Start</button>
   <button id="btnStop" class="stop" style="display:none">Stop</button>
+  <button id="btnSim" class="sec small">Simulate GPS loss</button>
   <button id="btnDiv" class="grass">Nearest airfields</button>
-</div>
-<div class="row">
-  <button id="btnTest" class="sec small">Test alerts</button>
-  <button id="btnSim" class="sec small">Simulate GPS loss (test)</button>
 </div>
 
 <details>
@@ -260,6 +257,7 @@
     <label class="chk"><input type="checkbox" data-k="speech"> Spoken warnings</label>
     <label class="chk"><input type="checkbox" data-k="vibrate"> Vibration</label>
   </div>
+  <button id="btnTest" class="sec small" style="width:100%;margin-top:10px">Test alert tones (no GPS needed)</button>
 </details>
 
 <details>
@@ -333,13 +331,13 @@
 
 <details id="logDet"><summary>Event log</summary><div id="log" style="margin-top:8px"><div>No events yet</div></div></details>
 
-<div class="card" id="trkCard"><h2>Saved tracks</h2>
-  <div class="note" id="trkInfo"></div>
+<details id="trkCard"><summary>Saved tracks</summary>
+  <div class="note" id="trkInfo" style="margin-top:8px"></div>
   <div id="trkList"></div>
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
-</div>
+</details>
 
-<p class="note">GPS FAIL v5.4</p>
+<p class="note">GPS FAIL v5.5</p>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
@@ -360,7 +358,7 @@
   <div class="ovh">
     <button id="ovDD">SOS ~ D&amp;D</button>
     <button id="ovFld">Divert to</button>
-    <button id="ovClose">✕ Dismiss</button>
+    <button id="ovClose">✕ Dismiss Radio</button>
   </div>
   <div class="note" id="ovFreq"></div>
   <div id="ovTxt"></div>
