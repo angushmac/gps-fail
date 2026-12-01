@@ -27,7 +27,7 @@ const tasNow = () => tasFor('cruise', (GD.good && GD.good.alt != null ? GD.good.
 // ---------- target ----------
 function saveTarget() { try { localStorage.setItem('gpswatch.target', JSON.stringify(GD.target)); } catch (e) {} }
 function setTarget(f) {
-  GD.target = { id: f.id || '', n: f.n, lat: f.lat, lon: f.lon, e: f.e };
+  GD.target = { id: f.id || '', n: f.n, lat: f.lat, lon: f.lon, e: f.e, fr: f.fr || '' };
   saveTarget(); startCompass(); log('Going to ' + (f.id || f.n));
   renderGuide(Date.now()); navRender();
   $('navCard').scrollIntoView({ block: 'start' });
@@ -110,7 +110,7 @@ function drVel(now) {
   else return null;
   const e = tas * Math.sin(rad(hdg)) + (w ? w.e : 0), n = tas * Math.cos(rad(hdg)) + (w ? w.n : 0);
   return { e, n, gs: Math.hypot(e, n), trk: w360(deg(Math.atan2(e, n))), hdg,
-    src: `${src} + cruise ${Math.round(tas)} kt + ${w ? 'wind ' + p3(w.from) + '/' + Math.round(w.spd) : 'no wind estimate (assumed calm)'}` };
+    src: `${src} + cruise ${Math.round(tas)} kt TAS + ${w ? 'wind ' + p3(w.from) + '/' + Math.round(w.spd) : 'no wind estimate (assumed calm)'}` };
 }
 
 function drStep(dt, now) {
@@ -213,7 +213,7 @@ function renderGuide(now) {
   const card = $('navCard'), t = GD.target;
   if (!t) { card.style.display = 'none'; return; }
   card.style.display = 'block';
-  $('gTitle').textContent = (t.id ? t.id + ' · ' : '') + t.n + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '');
+  $('gTitle').textContent = (t.id ? t.id + ' · ' : '') + t.n + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '') + (ff(t) ? ` · ${ff(t)} MHz` : '');
   $('gMode').value = cfg.drMode || 'cruise';
   const measuredMode = cfg.drMode === 'measured';
   const l = S.last, dr = GD.dr, ok = compassOk(now);

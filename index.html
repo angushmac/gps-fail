@@ -89,6 +89,21 @@
   #gDial{width:150px;height:150px;display:block}
   .gg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
   #gNote div{margin-top:4px}
+  .pair{display:grid;grid-template-columns:1.5fr 1fr;gap:8px;margin:10px 0}
+  .pair .card{margin:0;min-width:0}
+  #pos{font-size:19px;font-weight:700;line-height:1.3}
+  #chart{height:84px}
+  .wgrid{display:grid;grid-template-columns:1.25fr 1fr;gap:10px;align-items:start}
+  #wBig{font-size:25px}
+  .wgrid select{width:100%;margin-top:6px}
+  .set2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .set2 label{font-size:12px;color:var(--dim);display:block}
+  .set2 input{width:100%;padding:8px;font-size:17px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font-family:inherit}
+  #callTxt{font-size:19px;line-height:1.55;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0;min-height:140px;outline:none;-webkit-user-select:text;user-select:text}
+  #callTxt:focus{border-color:#4dd0ff}
+  #cCs{text-transform:uppercase}
+  .ph{color:#8a94a8;font-style:italic}
+  .live{border-bottom:1px dotted #4dd0ff}
 </style>
 </head>
 <body>
@@ -97,8 +112,9 @@
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
-<div id="status"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start to begin monitoring</div></div>
+<div id="status"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start (below the wind panel) to begin</div></div>
 <div id="msg"></div>
+<button id="btnCallJump" class="sec" style="display:none;width:100%;margin:6px 0">Radio call text ▼</button>
 
 <div class="card" id="navCard" style="display:none">
   <div class="gh"><h2 style="margin:0">Going to</h2><button id="gCancel" class="sec mini">Cancel</button></div>
@@ -131,9 +147,10 @@
   <div class="m"><div class="l">Fixes / errors</div><div class="v"><span id="vCnt">0</span><small> / </small><span id="vErr">0</span></div></div>
 </div>
 
-<div class="card"><h2>Accuracy, last 5 minutes</h2><canvas id="chart"></canvas></div>
-
-<div class="card"><h2>Last known position</h2><div class="pos" id="pos">–</div></div>
+<div class="pair">
+  <div class="card"><h2>Last known position</h2><div class="pos" id="pos">–</div></div>
+  <div class="card"><h2>Accuracy, 5 min</h2><canvas id="chart"></canvas></div>
+</div>
 
 <div class="card" id="dr"><h2>Estimated position (dead reckoning)</h2>
   <div class="pos" id="drPos">–</div>
@@ -150,27 +167,16 @@
 </div>
 
 <div class="card"><h2>Wind estimate</h2>
-  <div id="wBig">–</div>
-  <div id="wSub" class="note"></div>
-  <div id="wDet" class="note"></div>
-  <div id="wPhase" class="note"></div>
-  <div style="margin-top:6px"><select id="selPhase" aria-label="Flight phase">
-    <option value="auto">Phase: auto-detect</option>
-    <option value="climb">Phase: climb</option>
-    <option value="cruise">Phase: cruise</option>
-    <option value="descent">Phase: cruise-descent</option>
-  </select></div>
-</div>
-
-<div class="card"><h2>Aircraft speeds (kt)</h2>
-  <div class="sp">
-    <label>Take-off / climb<input id="spClimb" type="number" inputmode="numeric" min="20" max="250"></label>
-    <label>Cruise-descent<input id="spDesc" type="number" inputmode="numeric" min="20" max="250"></label>
-    <label>Cruise, minimum<input id="spMin" type="number" inputmode="numeric" min="20" max="250"></label>
-    <label>Cruise, maximum<input id="spMax" type="number" inputmode="numeric" min="20" max="250"></label>
+  <div class="wgrid">
+    <div><div id="wBig">–</div><div id="wSub" class="note"></div><div id="wDet" class="note"></div></div>
+    <div><div id="wPhase" class="note"></div>
+      <select id="selPhase" aria-label="Flight phase">
+        <option value="auto">Phase: auto-detect</option>
+        <option value="climb">Phase: climb</option>
+        <option value="cruise">Phase: cruise</option>
+        <option value="descent">Phase: cruise-descent</option>
+      </select></div>
   </div>
-  <label class="chk"><input type="checkbox" data-k="speedsIas"> These are IAS (rough conversion to TAS)</label>
-  <div class="note">Used for the wind estimate and diversion headings. The mid-point of the cruise range is used, so the wind estimate is only as good as these figures.</div>
 </div>
 
 <div class="row">
@@ -200,28 +206,56 @@
 </details>
 
 <details>
+  <summary>Aircraft speeds (kt IAS)</summary>
+  <div class="sp" style="margin-top:10px">
+    <label>Take-off / climb<input id="spClimb" type="number" inputmode="numeric" min="20" max="250"></label>
+    <label>Cruise-descent<input id="spDesc" type="number" inputmode="numeric" min="20" max="250"></label>
+    <label>Cruise, minimum<input id="spMin" type="number" inputmode="numeric" min="20" max="250"></label>
+    <label>Cruise, maximum<input id="spMax" type="number" inputmode="numeric" min="20" max="250"></label>
+  </div>
+</details>
+
+<details>
   <summary>Airfields</summary>
   <div class="note" id="fCount" style="margin-top:8px"></div>
   <div class="note" id="fMsg"></div>
   <div class="fld"><input id="fSearch" type="search" placeholder="Search name or code to edit or delete" style="grid-column:1/-1"></div>
   <div id="fResults"></div>
   <div class="note" style="margin-top:10px"><b>Import</b> a CSV (e.g. OurAirports <i>airports.csv</i>) or a JSON list of
-  {"name","id","lat","lon","elev"}. Stored on this device for offline use. Re-importing replaces imported fields but keeps ones you added or edited.</div>
+  {"name","id","lat","lon","elev","freq"}. Stored on this device for offline use. You can also import OurAirports <i>airport-frequencies.csv</i> to add radio frequencies to your airfields. Re-importing replaces imported fields but keeps ones you added or edited.</div>
   <div class="fld"><input id="fCountry" type="text" value="GB" placeholder="Country codes, e.g. GB,IE,FR">
   <input id="fileIn" type="file" accept=".csv,.json,.txt"></div>
   <div class="note" style="margin-top:10px"><b id="fFormTitle">Add an airfield</b> (private or farm strips too).
-  Coordinates: decimal degrees, <b>minus for south or west</b> (e.g. 52.1234 and -1.2345), or with letters (1.2345 W, or 52 07.4 N). Elevation in feet is optional.</div>
+  Coordinates: decimal degrees, <b>minus for south or west</b> (e.g. 52.1234 and -1.2345), or with letters (1.2345 W, or 52 07.4 N). Elevation in feet and radio frequency (e.g. 122.455) are optional.</div>
   <div class="fld">
     <input id="fName" placeholder="Name" autocomplete="off" autocapitalize="words">
     <input id="fId" placeholder="Code (optional)" autocomplete="off" autocapitalize="characters">
     <input id="fLat" placeholder="Latitude e.g. 52.1234" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <input id="fLon" placeholder="Longitude e.g. -1.2345" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <input id="fElev" placeholder="Elevation ft (optional)" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input id="fFreq" placeholder="Frequency MHz (optional)" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <button id="fUse" class="sec">Use my position</button>
     <button id="fAdd" class="sec">Add airfield</button>
     <button id="fCancel" class="sec" style="display:none">Cancel edit</button>
   </div>
   <button id="fClear" class="sec stop" style="width:100%">Delete all airfields</button>
+</details>
+
+<details id="callDet">
+  <summary>Radio call (read-out)</summary>
+  <div class="set2">
+    <label>Callsign<input id="cCs" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
+    <label>Typical POB<input id="cPob" type="text" inputmode="numeric" autocomplete="off"></label>
+  </div>
+  <select id="cTo" aria-label="Who the call is to" style="width:100%;margin:8px 0 0">
+    <option value="dd">Call to: Distress &amp; Diversion</option>
+    <option value="field">Call to: the diversion airfield</option>
+  </select>
+  <div class="note" id="cFreq" style="margin-top:6px"></div>
+  <div id="callTxt" contenteditable="true" spellcheck="false" autocapitalize="none" role="textbox" aria-label="Radio call text"></div>
+  <div class="note" id="cNote" style="color:#ffb4b4"></div>
+  <div class="row" style="margin:6px 0"><button id="cReset" class="sec">Reset to suggested text</button></div>
+  <div class="note">Dotted-underlined words update by themselves (position, time since last fix, heading, airfield). Grey brackets are for you to fill in: tap one and type. Everything else can be edited, and your edits are kept. The airfield named is the one you chose with Go to, otherwise the nearest one. This is a suggested wording only: check it against current UK radiotelephony guidance and your training.</div>
 </details>
 
 <details>
@@ -243,7 +277,7 @@
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </div>
 
-<p class="note">GPS FAIL v5</p>
+<p class="note">GPS FAIL v5.1</p>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
@@ -255,6 +289,7 @@
 <script src="app.js"></script>
 <script src="nav.js"></script>
 <script src="guide.js"></script>
+<script src="call.js"></script>
 <script src="tracks.js"></script>
 </body>
 </html>

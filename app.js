@@ -9,7 +9,7 @@ const DEFAULTS = {
   warnGap: 5, poorGap: 10, lostGap: 20,
   acquire: 60,
   climbTas: 80, cruiseTas: 97, cruiseTol: 5, descTas: 105, speedsIas: false,
-  divRadius: 100, divCount: 5, magVar: null, mapRange: 'auto', drMode: 'cruise',
+  divRadius: 100, divCount: 5, magVar: null, mapRange: 'auto', drMode: 'cruise', callsign: '', pob: '', callTo: 'dd',
   sound: true, speech: true, vibrate: true
 };
 let cfg = loadCfg();
@@ -268,7 +268,7 @@ function render() {
   st.className = '';
   if (!S.running && !S.override) {
     $('sBig').textContent = 'READY';
-    $('sSub').textContent = S.track.length ? 'Stopped. Your flight is saved under Saved tracks.' : 'Tap Start to begin monitoring';
+    $('sSub').textContent = S.track.length ? 'Stopped. Your flight is saved under Saved tracks.' : 'Tap Start (below the wind panel) to begin';
   } else if (S.acquiring) {
     st.classList.add('acq');
     $('sBig').textContent = 'ACQUIRING';

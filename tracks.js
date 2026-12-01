@@ -259,7 +259,7 @@ $('stPersist').addEventListener('click', async () => {
 
 // ---------- backup / restore ----------
 async function buildBackup(withTracks) {
-  const b = { app: 'gps-watch', version: 3, created: new Date().toISOString(), cfg, fields: FIELDS };
+  const b = { app: 'gps-watch', version: 3, created: new Date().toISOString(), cfg, fields: FIELDS, freqs: FREQS };
   if (withTracks) {
     b.tracks = [];
     for (const m of await listTracks()) if (!m.live) b.tracks.push({ meta: m, pts: await loadPts(m.id) });
@@ -292,6 +292,7 @@ $('bkFile').addEventListener('change', async e => {
     if (!confirm(`Restore settings, ${nf} airfields and ${nt} tracks from this backup?\nSettings and the airfield list on this device will be replaced; tracks are added.`)) return;
     if (b.cfg) { cfg = Object.assign({}, DEFAULTS, b.cfg); saveCfg(); }
     if (Array.isArray(b.fields)) { FIELDS = b.fields; saveFields(); }
+    if (b.freqs && typeof b.freqs === 'object') { FREQS = b.freqs; saveFreqs(); }
     let added = 0;
     for (const t of (b.tracks || [])) {
       if (await getTrack(t.meta.id)) continue;

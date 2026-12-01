@@ -3,6 +3,12 @@
 
 const KT = 1.94384, FT = 3.28084, NMI = 1852;
 const FIELDS_KEY = 'gpswatch.fields';
+const FREQS_KEY = 'gpswatch.freqs';
+let FREQS = {};
+try { FREQS = JSON.parse(localStorage.getItem(FREQS_KEY) || '{}') || {}; } catch (e) { FREQS = {}; }
+const saveFreqs = () => { try { localStorage.setItem(FREQS_KEY, JSON.stringify(FREQS)); return true; } catch (e) { return false; } };
+// radio frequency for an airfield: its own entry, else from an imported frequencies file
+const ff = f => (f && (f.fr || FREQS[String(f.id || '').toUpperCase()])) || '';
 const WIND_BAND_M = 244;            // only use samples within ~800 ft of current altitude
 const NAV = {
   vel: [], alt: [], vs: null, autoPhase: 'cruise', phase: 'cruise', override: null,
@@ -47,7 +53,7 @@ function steer(trackDeg, tas, w) {
 // ---------- speeds ----------
 function tasFor(phase, altFt) {
   let v = phase === 'climb' ? cfg.climbTas : phase === 'descent' ? cfg.descTas : cfg.cruiseTas;
-  if (cfg.speedsIas && altFt != null) v *= 1 + 0.02 * Math.max(0, altFt) / 1000; // rough IAS->TAS
+  if (altFt != null) v *= 1 + 0.02 * Math.max(0, altFt) / 1000; // speeds are entered as IAS: rough conversion to TAS (about +2% per 1000 ft)
   return v;
 }
 
@@ -206,13 +212,13 @@ function renderDiv(now) {
     el.classList.toggle('sel', sel);
     el.querySelector('.dh').innerHTML = `${i + 1}. <b>${esc(r.f.id || '')}</b> ${esc(r.f.n)}`;
     el.querySelector('.dd').innerHTML = `${r.nm.toFixed(1)} nm · bearing ${p3(r.brg)}°T · <b>steer ${p3(hdg)}°T${magTxt}</b> · ~${Math.max(1, Math.round(mins))} min` +
-      `${r.f.e != null && r.f.e !== '' ? ' · elev ' + esc(r.f.e) + ' ft' : ''}`;
+      `${r.f.e != null && r.f.e !== '' ? ' · elev ' + esc(r.f.e) + ' ft' : ''}${ff(r.f) ? ' · <b>' + esc(ff(r.f)) + ' MHz</b>' : ''}`;
     const b = el.querySelector('button'); const bt = sel ? 'Going here' : 'Go to';
     if (b.textContent !== bt) b.textContent = bt;
   });
   list.querySelector('[data-foot]').innerHTML = w
-      ? `Wind used: ${p3(w.from)}° / ${Math.round(w.spd)} kt (${w.conf}${S.level >= 2 ? ', frozen at ' + ageStr((now - w.at) / 1000) + ' old' : ''}, ±${cfg.cruiseTol} kt). Steer uses cruise TAS ${Math.round(tas)} kt. Check each field's status, runway and PPR before use.`
-      : `No wind estimate yet: assuming calm, so headings are unadjusted. Steer uses cruise TAS ${Math.round(tas)} kt. Check each field's status, runway and PPR before use.`;
+      ? `Wind used: ${p3(w.from)}° / ${Math.round(w.spd)} kt (${w.conf}${S.level >= 2 ? ', frozen at ' + ageStr((now - w.at) / 1000) + ' old' : ''}, ±${cfg.cruiseTol} kt). Steer uses cruise ${Math.round(cfg.cruiseTas)} kt IAS (about ${Math.round(tas)} kt TAS here). Check each field's status, runway and PPR before use.`
+      : `No wind estimate yet: assuming calm, so headings are unadjusted. Steer uses cruise ${Math.round(cfg.cruiseTas)} kt IAS (about ${Math.round(tas)} kt TAS here). Check each field's status, runway and PPR before use.`;
   drawDivMap(ref, rows, now);
 }
 
@@ -281,7 +287,7 @@ function parseFieldText(text, countries) {
       total++;
       const lat = parseFloat(o.lat != null ? o.lat : o.latitude), lon = parseFloat(o.lon != null ? o.lon : (o.lng != null ? o.lng : o.longitude));
       if (isNaN(lat) || isNaN(lon)) continue;
-      out.push({ n: o.name || o.id || 'Airfield', id: o.id || o.icao || '', lat, lon, e: o.elev != null ? o.elev : (o.elev_ft != null ? o.elev_ft : '') });
+      out.push({ n: o.name || o.id || 'Airfield', id: o.id || o.icao || '', lat, lon, e: o.elev != null ? o.elev : (o.elev_ft != null ? o.elev_ft : ''), fr: String(o.freq || o.frequency || '') });
     }
     return { out, total };
   }
@@ -292,7 +298,7 @@ function parseFieldText(text, countries) {
   const iLat = find(['latitude_deg', 'lat', 'latitude']), iLon = find(['longitude_deg', 'lon', 'lng', 'longitude']);
   if (iLat < 0 || iLon < 0) throw new Error('Could not find latitude/longitude columns');
   const iName = find(['name']), iElev = find(['elevation_ft', 'elev_ft', 'elev', 'elevation']);
-  const iType = find(['type']), iCty = find(['iso_country', 'country']);
+  const iType = find(['type']), iCty = find(['iso_country', 'country']), iFreq = find(['frequency', 'freq', 'frequency_mhz']);
   const idCols = ['icao_code', 'gps_code', 'local_code', 'icao', 'id', 'code', 'ident'].map(n => h.indexOf(n)).filter(i => i >= 0);
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
@@ -303,15 +309,34 @@ function parseFieldText(text, countries) {
     if (iType >= 0) { const ty = (row[iType] || '').toLowerCase(); if (ty === 'heliport' || ty === 'closed' || ty === 'balloonport' || ty === 'seaplane_base') continue; }
     if (countries.length && iCty >= 0 && !countries.includes((row[iCty] || '').toUpperCase())) continue;
     let id = ''; for (const i of idCols) { if (row[i] && row[i].trim()) { id = row[i].trim(); break; } }
-    out.push({ n: iName >= 0 ? row[iName] : (id || 'Airfield'), id, lat, lon, e: iElev >= 0 ? row[iElev] : '' });
+    out.push({ n: iName >= 0 ? row[iName] : (id || 'Airfield'), id, lat, lon, e: iElev >= 0 ? row[iElev] : '', fr: iFreq >= 0 ? (row[iFreq] || '').trim() : '' });
   }
   return { out, total };
+}
+
+function importFreqs(text) {
+  const rows = parseCSV(text), h = rows[0].map(x => x.trim().toLowerCase());
+  const iI = h.indexOf('airport_ident'), iT = h.indexOf('type'), iF = h.indexOf('frequency_mhz');
+  const pri = ['TWR', 'CTAF', 'A/G', 'AFIS', 'UNIC', 'APP', 'INFO', 'FIS'], best = {};
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r], id = (row[iI] || '').trim().toUpperCase(), fr = (row[iF] || '').trim();
+    const p = pri.indexOf((row[iT] || '').trim().toUpperCase());
+    if (!id || !fr || p < 0) continue;
+    if (!best[id] || p < best[id].p) best[id] = { p, fr };
+  }
+  FREQS = {};
+  Object.keys(best).forEach(k => { FREQS[k] = best[k].fr; });
+  saveFreqs();
+  const hit = FIELDS.filter(f => ff(f)).length;
+  fieldInfo(`Frequencies loaded for ${Object.keys(FREQS).length} airfields; ${hit} of your ${FIELDS.length} stored airfields now have one.`);
 }
 
 async function importFile(file) {
   fieldInfo('Reading ' + file.name + '…');
   try {
     const text = await file.text();
+    const head = text.slice(0, 400).toLowerCase();
+    if (head.includes('airport_ident') && head.includes('frequency_mhz')) { importFreqs(text); return; }
     const countries = $('fCountry').value.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
     const { out, total } = parseFieldText(text, countries);
     if (!out.length) { fieldInfo(`No usable airfields found in ${total} rows. Check the country filter and file format.`); return; }
@@ -352,7 +377,7 @@ function parseCoord(str, isLat) {
 
 let FEDIT = null;
 function clearForm() {
-  ['fName', 'fId', 'fLat', 'fLon', 'fElev'].forEach(i => { $(i).value = ''; });
+  ['fName', 'fId', 'fLat', 'fLon', 'fElev', 'fFreq'].forEach(i => { $(i).value = ''; });
   FEDIT = null;
   $('fAdd').textContent = 'Add airfield';
   $('fCancel').style.display = 'none';
@@ -372,9 +397,11 @@ function addField() {
     if (isNaN(ev) || ev < -1500 || ev > 30000) { fieldInfo('Elevation should be a number of feet (or leave it blank).'); return; }
     e = Math.round(ev);
   }
+  let fr = $('fFreq').value.trim().replace(',', '.').replace(/\s*MHz$/i, '');
+  if (fr !== '' && !/^\d{2,3}(\.\d{1,3})?$/.test(fr)) { fieldInfo('Frequency should look like 122.455 (or leave it blank).'); return; }
   const editing = !!FEDIT;
-  if (FEDIT) Object.assign(FEDIT, { n, id, lat, lon, e, m: 1 });
-  else FIELDS.push({ n, id, lat, lon, e, m: 1 });
+  if (FEDIT) Object.assign(FEDIT, { n, id, lat, lon, e, fr, m: 1 });
+  else FIELDS.push({ n, id, lat, lon, e, fr, m: 1 });
   const ok = saveFields();
   clearForm();
   fieldInfo((editing ? 'Saved changes to ' : 'Added ') + n + (ok ? '.' : ', but this browser would not store it.'));
@@ -397,7 +424,7 @@ function renderFieldList() {
   el.innerHTML = rows.map(f => {
     const i = FIELDS.indexOf(f);
     return `<div class="tk"><div class="tn">${esc(f.id ? f.id + ' · ' : '')}${esc(f.n)}${f.m ? ' <span class="note">(added or edited by you)</span>' : ''}</div>` +
-      `<div class="td">${f.lat.toFixed(4)}, ${f.lon.toFixed(4)}${f.e !== '' && f.e != null ? ' · elev ' + esc(f.e) + ' ft' : ''}</div>` +
+      `<div class="td">${f.lat.toFixed(4)}, ${f.lon.toFixed(4)}${f.e !== '' && f.e != null ? ' · elev ' + esc(f.e) + ' ft' : ''}${ff(f) ? ' · ' + esc(ff(f)) + ' MHz' : ''}</div>` +
       `<div class="tb"><button class="sec mini" data-act="edit" data-i="${i}">Edit</button>` +
       `<button class="sec mini stop" data-act="del" data-i="${i}">Delete</button></div></div>`;
   }).join('') + (total > rows.length ? `<div class="note">Showing ${rows.length} of ${total}. Type more of the name to narrow it down.</div>` : '');
@@ -453,7 +480,7 @@ function drawWindInset(g, x, y, bw, bh) {
     if (w) arrow(g, a[0], a[1], q[0], q[1], '#8fd0ff', 2);  // wind
   }
   g.textAlign = 'left'; g.textBaseline = 'top';
-  g.fillStyle = '#ffffff'; g.fillText(`AIR ${Math.round(tas)} kt${hdg != null ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36);
+  g.fillStyle = '#ffffff'; g.fillText(`AIR ${Math.round(tas)} kt TAS${hdg != null ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36);
   g.fillStyle = '#8fd0ff'; g.fillText(w ? `WIND ${p3(w.from)}°/${Math.round(w.spd)} kt` : 'WIND not yet known', x + 5, y + bh - 24);
   g.fillStyle = '#7CFC9A'; g.fillText(gs != null && trk != null ? `GROUND ${Math.round(gs)} kt ${p3(trk)}°` : 'GROUND –', x + 5, y + bh - 12);
 }
@@ -600,7 +627,7 @@ $('fResults').addEventListener('click', e => {
   } else {
     FEDIT = f;
     $('fName').value = f.n; $('fId').value = f.id || '';
-    $('fLat').value = f.lat; $('fLon').value = f.lon; $('fElev').value = f.e == null ? '' : f.e;
+    $('fLat').value = f.lat; $('fLon').value = f.lon; $('fElev').value = f.e == null ? '' : f.e; $('fFreq').value = f.fr || '';
     $('fAdd').textContent = 'Save changes';
     $('fCancel').style.display = '';
     $('fFormTitle').textContent = 'Editing ' + f.n;

@@ -1,0 +1,137 @@
+'use strict';
+// Suggested radio call: editable text with live-updating values. Loaded after guide.js.
+// Uses: S, cfg, saveCfg, GD, FIELDS, ff, nearestFields, refPosition, distBrg, ddm, FT, esc, $, p3,
+//       w360, toMagIf, hasVar, compassOk, toTrue, measured
+
+const CALL = { edited: false, opened: false, key: 'gpswatch.call' };
+const callEl = $('callTxt');
+const CARD8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+const card8 = d => CARD8[Math.round(w360(d) / 45) % 8];
+const phSpan = t => `<span class="ph">(${t})</span>`;
+const LV = k => `<span class="live" contenteditable="false" data-f="${k}"></span>`;
+const LIVE_PH = { pos: 'position', ago: 'time', alt: 'altitude', dir: 'direction', hdg: 'heading', af: 'airfield', dist: 'distance', station: 'station' };
+
+function callTemplate() {
+  const dd = cfg.callTo !== 'field';
+  const cs = cfg.callsign ? esc(cfg.callsign) : phSpan('callsign');
+  const pob = (cfg.pob ? esc(cfg.pob) : phSpan('POB')) + ' on board';
+  const station = dd ? 'Distress and Diversion' : LV('station');
+  const req = dd ? 'Request position fix and vectors to ' + LV('af') + '.' : 'Request QDM and joining instructions.';
+  return `PAN PAN, PAN PAN, PAN PAN.<br>${station}, ${cs}.<br>Lost GPS and navigation aids.<br>` +
+    `Last known position ${LV('pos')}, ${LV('ago')}, altitude approximately ${LV('alt')} feet.<br>` +
+    `Proceeding ${LV('dir')}, heading ${LV('hdg')}, towards ${LV('af')}, estimated ${LV('dist')} miles.<br>` +
+    `${pob}.<br>${req}`;
+}
+
+function curHeadingTrue(now) {
+  if (compassOk(now)) return w360(toTrue(GD.comp.h) + GD.cOffH);
+  const d = GD.dr;
+  if (d && d.v) return d.v.hdg != null ? d.v.hdg : d.v.trk;
+  const m = measured(now);
+  if (m) return m.trk;
+  if (S.last && S.last.hdg != null && !isNaN(S.last.hdg)) return S.last.hdg;
+  return null;
+}
+
+const ddmSpoken = (lat, lon) => `${ddm(lat, 'N', 'S', false)} ${ddm(lon, 'E', 'W', true)}`.replace(/[°']/g, ' ').replace(/\s+/g, ' ').trim();
+const thousands = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+function callValues(now) {
+  const v = {}, l = S.last;
+  const a = GD.good || (l ? { lat: l.lat, lon: l.lon, at: l.at, alt: l.alt } : null);
+  if (a) {
+    const ll = ddmSpoken(a.lat, a.lon);
+    const near = FIELDS.length ? nearestFields(a, 20000, 1)[0] : null;
+    let rel = '';
+    if (near) {
+      const r = distBrg(near.f.lat, near.f.lon, a.lat, a.lon);
+      rel = r.nm < 1 ? `within 1 mile of ${near.f.n}` : `${Math.round(r.nm)} miles ${card8(r.brg)} of ${near.f.n}`;
+    }
+    v.pos = rel ? rel + ', ' + ll : ll;
+    const mins = Math.floor((now - a.at) / 60000);
+    v.ago = mins < 1 ? 'less than a minute ago' : `${mins} minute${mins === 1 ? '' : 's'} ago`;
+    const alt = a.alt != null ? a.alt : (l ? l.alt : null);
+    if (alt != null) v.alt = thousands(Math.max(0, Math.round(alt * FT / 100) * 100));
+  }
+  const h = curHeadingTrue(now);
+  if (h != null) { const d = toMagIf(h); v.dir = card8(d); v.hdg = p3(d) + (hasVar() ? ' magnetic' : ' true'); }
+  const ref = refPosition(now);
+  let tf = GD.target;
+  if (!tf && ref && FIELDS.length) { const n = nearestFields(ref, 20000, 1)[0]; if (n) tf = n.f; }
+  if (tf) {
+    v.af = tf.n; v.station = tf.n;
+    if (ref) v.dist = String(Math.max(1, Math.round(distBrg(ref.lat, ref.lon, tf.lat, tf.lon).nm)));
+  }
+  v.tf = tf;
+  return v;
+}
+
+function setLive() {
+  const now = Date.now(), v = callValues(now);
+  callEl.querySelectorAll('.live').forEach(el => {
+    const k = el.dataset.f, val = v[k];
+    const txt = val == null || val === '' ? '(' + (LIVE_PH[k] || k) + ')' : val;
+    if (el.textContent !== txt) el.textContent = txt;
+    el.classList.toggle('ph', val == null || val === '');
+  });
+  const tf = v.tf, fq = tf ? ff(tf) : '';
+  $('cFreq').textContent = `Emergency frequency 121.500` + (tf ? ` · ${tf.n}: ${fq ? fq + ' MHz' : 'no frequency stored (add it under Airfields)'}` : '');
+}
+
+function regenCall() {
+  callEl.innerHTML = callTemplate();
+  CALL.edited = false;
+  try { localStorage.removeItem(CALL.key); } catch (e) {}
+  $('cNote').textContent = '';
+  setLive();
+}
+
+function saveCall() {
+  try { localStorage.setItem(CALL.key, JSON.stringify({ html: callEl.innerHTML })); } catch (e) {}
+}
+
+// ---------- wiring ----------
+callEl.addEventListener('input', () => {
+  CALL.edited = true;
+  // a grey bracket that has been typed over becomes normal text
+  const s = getSelection();
+  if (s && s.anchorNode) {
+    const el = s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode;
+    const ph = el && el.closest ? el.closest('.ph:not(.live)') : null;
+    if (ph && !/^\(.*\)$/.test(ph.textContent)) ph.classList.remove('ph');
+  }
+  saveCall();
+});
+callEl.addEventListener('click', e => {
+  const p = e.target.closest('.ph:not(.live)');
+  if (p) { const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+});
+$('cReset').addEventListener('click', () => {
+  if (!CALL.edited || confirm('Replace your edited text with the suggested text?')) regenCall();
+});
+$('cTo').addEventListener('change', e => {
+  if (CALL.edited && !confirm('Replace your edited text with the suggested text for this option?')) { e.target.value = cfg.callTo || 'dd'; return; }
+  cfg.callTo = e.target.value; saveCfg(); regenCall();
+});
+function inputsChanged() {
+  cfg.callsign = $('cCs').value.trim().toUpperCase(); cfg.pob = $('cPob').value.trim(); saveCfg();
+  if (!CALL.edited) regenCall(); else $('cNote').textContent = 'The text below has been edited by hand: press "Reset to suggested text" to use the new callsign/POB.';
+}
+$('cCs').addEventListener('input', inputsChanged);
+$('cPob').addEventListener('input', inputsChanged);
+$('btnCallJump').addEventListener('click', () => { $('callDet').open = true; $('callDet').scrollIntoView({ block: 'start' }); });
+
+$('cCs').value = cfg.callsign || ''; $('cPob').value = cfg.pob || ''; $('cTo').value = cfg.callTo || 'dd';
+let stored = null;
+try { stored = JSON.parse(localStorage.getItem(CALL.key) || 'null'); } catch (e) {}
+if (stored && stored.html) { callEl.innerHTML = stored.html; CALL.edited = true; } else callEl.innerHTML = callTemplate();
+setLive();
+
+// refresh values every second; open the text and offer a jump button when GPS is degraded
+setInterval(() => {
+  setLive();
+  const bad = !!(S.running && S.level >= 2);
+  $('btnCallJump').style.display = bad ? '' : 'none';
+  if (bad && !CALL.opened) { $('callDet').open = true; CALL.opened = true; }
+  if (!bad) CALL.opened = false;
+}, 1000);
