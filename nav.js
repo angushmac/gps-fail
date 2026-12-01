@@ -9,10 +9,12 @@ try { FREQS = JSON.parse(localStorage.getItem(FREQS_KEY) || '{}') || {}; } catch
 const saveFreqs = () => { try { localStorage.setItem(FREQS_KEY, JSON.stringify(FREQS)); return true; } catch (e) { return false; } };
 // radio frequency for an airfield: its own entry, else from an imported frequencies file
 const ff = f => (f && (f.fr || FREQS[String(f.id || '').toUpperCase()] || FREQS[String(f.ix || '').toUpperCase()])) || '';
+const WIND_MIN_KT = 43.5;           // below about 50 mph ground speed: not flying, so no wind estimate
+const MAP_STEPS = [2, 5, 10, 25, 50, 100, 150];
 const WIND_BAND_M = 244;            // only use samples within ~800 ft of current altitude
 const NAV = {
   vel: [], alt: [], vs: null, autoPhase: 'cruise', phase: 'cruise', override: null,
-  wind: null, windN: 0, lastCalc: 0, showDiv: false
+  wind: null, windN: 0, lastCalc: 0, showDiv: false, closed: false, wasOpen: false, slowSince: 0
 };
 
 let FIELDS = [];
@@ -70,7 +72,7 @@ function navOnFix(p, now) {
     while (NAV.alt.length && now - NAV.alt[0].t > 120000) NAV.alt.shift();
   }
   updatePhase(now, c.altitude);
-  if (c.speed != null && c.heading != null && !isNaN(c.heading) && c.speed * KT >= 25) {
+  if (c.speed != null && c.heading != null && !isNaN(c.heading) && c.speed * KT >= WIND_MIN_KT) {
     const last = NAV.vel[NAV.vel.length - 1];
     if (!last || now - last.t >= 2000) {
       const gs = c.speed * KT, r = rad(c.heading);
@@ -78,7 +80,12 @@ function navOnFix(p, now) {
       while (NAV.vel.length && now - NAV.vel[0].t > 900000) NAV.vel.shift();
     }
   }
-  if (now - NAV.lastCalc >= 5000) { NAV.lastCalc = now; calcWind(now); }
+  // not flying (below ~50 mph for 20 s, with a healthy GPS): discard the wind and its samples
+  if (S.level < 2 && c.speed != null && c.speed * KT < WIND_MIN_KT) {
+    if (!NAV.slowSince) NAV.slowSince = now;
+    if (now - NAV.slowSince >= 20000) { NAV.vel = []; NAV.wind = null; NAV.windN = 0; }
+  } else NAV.slowSince = 0;
+  if (now - NAV.lastCalc >= 3000) { NAV.lastCalc = now; calcWind(now); }
 }
 
 function updatePhase(now, alt) {
@@ -99,10 +106,10 @@ function updatePhase(now, alt) {
 // |g_i - w| = TAS_i, with a weak prior towards the previous estimate to stay stable on straight legs.
 function calcWind(now) {
   const cur = S.last, curAlt = cur && cur.alt != null ? cur.alt : null;
-  const pts = NAV.vel.filter(v => now - v.t <= 600000 &&
+  const pts = NAV.vel.filter(v => now - v.t <= 300000 &&
     (curAlt == null || v.alt == null || Math.abs(v.alt - curAlt) <= WIND_BAND_M));
   NAV.windN = pts.length;
-  if (pts.length < 10) return;
+  if (pts.length < 12) return;
   const use = pts.map(v => ({ ge: v.ge, gn: v.gn, V: tasFor(v.ph, v.alt != null ? v.alt * FT : null), alt: v.alt }));
   const w0 = NAV.wind ? [NAV.wind.e, NAV.wind.n] : [0, 0];
   const w = w0.slice(), lam = 1;
@@ -130,8 +137,15 @@ function calcWind(now) {
   if (rms > 10) { conf = 'Low'; note = 'Poor fit: check your TAS settings.'; }
   else if (spd > 60) { conf = 'Low'; note = 'Implausibly strong: check your TAS settings.'; }
   const alts = use.filter(u => u.alt != null).map(u => u.alt);
+  // damping: move only part of the way towards the new estimate (less if the estimate is weak)
+  const old = NAV.wind;
+  let we = w[0], wn = w[1];
+  if (old) {
+    const al = conf === 'High' ? 0.3 : conf === 'Medium' ? 0.15 : 0.06;
+    we = old.e + al * (w[0] - old.e); wn = old.n + al * (w[1] - old.n);
+  }
   NAV.wind = {
-    e: w[0], n: w[1], spd, from: (deg(Math.atan2(w[0], w[1])) + 180 + 360) % 360,
+    e: we, n: wn, spd: Math.hypot(we, wn), from: (deg(Math.atan2(we, wn)) + 180 + 360) % 360,
     conf, q, cnt: A.n, rms, alt: alts.length ? mean(alts) : null, at: now, note
   };
 }
@@ -170,8 +184,15 @@ function nearestFields(ref, radiusNm, count) {
 }
 
 function renderDiv(now) {
-  const card = $('divCard'), auto = S.running && S.level >= 2;
-  if (!(auto || NAV.showDiv)) { card.style.display = 'none'; return; }
+  const card = $('divCard');
+  if (S.level < 2 || !S.running) NAV.closed = false;
+  const auto = S.running && S.level >= 2 && !NAV.closed;
+  if (!(auto || NAV.showDiv)) { card.style.display = 'none'; NAV.wasOpen = false; return; }
+  if (!NAV.wasOpen) {            // the map has just appeared: start at 5 nm and bring it up under the status bar
+    NAV.wasOpen = true; cfg.mapRange = '5'; saveCfg();
+    card.style.display = 'block';
+    setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  }
   card.style.display = 'block';
   card.classList.toggle('alert', auto);
   $('divMap').style.display = 'none';
@@ -221,32 +242,35 @@ function renderDiv(now) {
     put(el, '.d6', ff(r.f) ? ` · ${ff(r.f)} MHz` : '');
     put(el, '.gobtn', sel ? 'Going here: tap to keep' : 'Go to ' + (r.f.id || r.f.n));
   });
-  list.querySelector('[data-foot]').innerHTML = w
-      ? `Wind used: ${p3(w.from)}° / ${Math.round(w.spd)} kt (${w.conf}${S.level >= 2 ? ', frozen at ' + ageStr((now - w.at) / 1000) + ' old' : ''}, ±${cfg.cruiseTol} kt). Steer uses cruise ${Math.round(cfg.cruiseTas)} kt IAS (about ${Math.round(tas)} kt TAS here). Check each field's status, runway and PPR before use.`
-      : `No wind estimate yet: assuming calm, so headings are unadjusted. Steer uses cruise ${Math.round(cfg.cruiseTas)} kt IAS (about ${Math.round(tas)} kt TAS here). Check each field's status, runway and PPR before use.`;
+  list.querySelector('[data-foot]').textContent = w
+      ? `Wind used: ${p3(w.from)}° / ${Math.round(w.spd)} kt (${w.conf}${S.level >= 2 ? ', frozen, ' + ageStr((now - w.at) / 1000) + ' old' : ''}) · TAS ${Math.round(tas)} kt`
+      : `No wind estimate: calm assumed · TAS ${Math.round(tas)} kt`;
   drawDivMap(ref, rows, now);
 }
 
 function renderWind(now) {
-  const w = NAV.wind;
-  const phaseTxt = `Phase: ${NAV.phase}${NAV.override ? ' (set)' : ' (auto)'}` +
-    (NAV.vs != null ? ` · ${Math.round(NAV.vs / 10) * 10} fpm` : '');
-  $('wPhase').textContent = phaseTxt;
+  const w = NAV.wind, chip = $('wChip');
+  $('wPhase').textContent = `${NAV.phase}${NAV.override ? ' (set)' : ' (auto)'}` + (NAV.vs != null ? ` · ${Math.round(NAV.vs / 10) * 10} fpm` : '');
   if (!w) {
     $('wBig').textContent = '–';
-    $('wSub').textContent = S.running
-      ? `Collecting data (${NAV.windN} samples). Needs a few tens of seconds above 25 kt ground speed.`
+    chip.textContent = ''; chip.className = 'chip';
+    $('wUpd').textContent = '–'; $('wAlt').textContent = '–'; $('wTol').textContent = '–';
+    $('wDet').textContent = S.running
+      ? (S.last && S.last.spd != null && S.last.spd * KT < WIND_MIN_KT && S.level < 2
+          ? 'No wind estimate below about 50 mph ground speed.'
+          : `Collecting data (${NAV.windN} samples). Needs a minute or so above 50 mph ground speed.`)
       : 'Starts after you press Start and are flying.';
-    $('wDet').textContent = '';
     return;
   }
-  const age = (now - w.at) / 1000;
+  const age = (now - w.at) / 1000, frozen = S.running && S.level >= 2;
   $('wBig').textContent = `${p3(w.from)}° / ${Math.round(w.spd)} kt`;
-  $('wSub').textContent = `${w.conf} confidence · ±${cfg.cruiseTol} kt · updated ${ageStr(age)} ago` +
-    (w.alt != null ? ` · near ${Math.round(w.alt * FT / 100) * 100} ft` : '') +
-    (S.running && S.level >= 2 ? ' · frozen (GPS degraded)' : '');
+  chip.textContent = w.conf; chip.className = 'chip ' + w.conf;
+  $('wUpd').textContent = ageStr(age) + ' ago' + (frozen ? ' (frozen)' : '');
+  $('wAlt').textContent = w.alt != null ? `near ${Math.round(w.alt * FT / 100) * 100} ft` : '–';
+  $('wTol').textContent = `±${cfg.cruiseTol} kt`;
   $('wDet').textContent = w.note ||
-    (w.conf === 'Low' ? 'Low confidence: fly a turn, or a leg on a different heading, to improve the estimate.' : '');
+    (frozen ? 'GPS degraded: the last wind estimate is being kept.' :
+      (w.conf === 'Low' ? 'Low confidence: fly a turn, or a leg on a different heading, to improve it.' : ''));
 }
 
 function navRender() {
@@ -508,6 +532,8 @@ function drawDivMap(ref, rows, now) {
   const sel = parseFloat(cfg.mapRange);
   const far = rows.length ? Math.max(...rows.map(r => r.nm)) : 10;
   const R = !isNaN(sel) ? sel : niceRange(far * 1.12);
+  NAV.lastR = R; $('mapRng').textContent = fmtNm(R) + ' nm';
+  $('mapIn').disabled = R <= MAP_STEPS[0]; $('mapOut').disabled = R >= MAP_STEPS[MAP_STEPS.length - 1];
   const cx = w / 2, cy = h / 2, rr = Math.min(w, h) / 2 - 26, k = rr / R;
   g.fillStyle = '#0e1626'; g.fillRect(0, 0, w, h);
 
@@ -639,8 +665,19 @@ $('fResults').addEventListener('click', e => {
     $('fName').scrollIntoView({ block: 'center' });
   }
 });
-$('mapRange').value = cfg.mapRange || 'auto';
-$('mapRange').addEventListener('change', e => { cfg.mapRange = e.target.value; saveCfg(); navRender(); });
+function zoomMap(dir) {
+  let cur = parseFloat(cfg.mapRange);
+  if (isNaN(cur)) cur = MAP_STEPS.reduce((b, s) => Math.abs(s - NAV.lastR) < Math.abs(b - NAV.lastR) ? s : b, 25);
+  let i = MAP_STEPS.indexOf(cur); if (i < 0) i = 1;
+  i = Math.max(0, Math.min(MAP_STEPS.length - 1, i + dir));
+  cfg.mapRange = String(MAP_STEPS[i]); saveCfg(); navRender();
+}
+$('mapIn').addEventListener('click', () => zoomMap(-1));
+$('mapOut').addEventListener('click', () => zoomMap(1));
+$('mapClose').addEventListener('click', () => {
+  NAV.showDiv = false; NAV.closed = true; navRender();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
 $('fClear').addEventListener('click', () => {
   if (confirm('Delete all stored airfields?')) { FIELDS = []; saveFields(); fieldInfo('All airfields removed.'); }
 });

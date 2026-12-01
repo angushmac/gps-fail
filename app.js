@@ -295,6 +295,8 @@ function render() {
   document.querySelectorAll('.rt').forEach(e => { e.style.display = S.running && est ? 'none' : ''; });   // stale GPS tiles give way to the estimate
   if (S.running && est) {
     dr.style.display = 'block';
+    const sec = Math.max(0, (Date.now() - est.t0) / 1000);
+    $('drH').textContent = 'No fix since ' + (sec < 90 ? Math.round(sec) + ' s' : Math.round(sec / 60) + ' min') + ' · estimated position (DR)';
     $('drPos').innerHTML = fmtPos(est.lat, est.lon);
     $('drNote').textContent = est.note;
   } else {

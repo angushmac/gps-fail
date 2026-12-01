@@ -148,7 +148,7 @@ function drEstimate() {
     ? 'No heading data for dead reckoning: enable the compass, or fly on and use the last known position.'
     : `Dead reckoning for ${ageStr((now - d.t0) / 1000)}: ${d.v ? d.v.src : ''}. About ${d.dist.toFixed(1)} nm since the last good fix; position uncertain by roughly ±${(0.3 + 0.1 * d.dist).toFixed(1)} nm (rule of thumb only).`;
   if (S.sim && S.truth) note += ` TEST: real GPS is ${distBrg(d.lat, d.lon, S.truth.lat, S.truth.lon).nm.toFixed(2)} nm from this estimate.`;
-  return { lat: d.lat, lon: d.lon, note };
+  return { lat: d.lat, lon: d.lon, note, t0: d.t0 };
 }
 
 // ---------- 1 Hz tick ----------

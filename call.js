@@ -9,18 +9,18 @@ const CARD8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west
 const card8 = d => CARD8[Math.round(w360(d) / 45) % 8];
 const phSpan = t => `<span class="ph">(${t})</span>`;
 const LV = k => `<span class="live" contenteditable="false" data-f="${k}"></span>`;
-const LIVE_PH = { pos: 'position', ago: 'time', alt: 'altitude', dir: 'direction', hdg: 'heading', af: 'airfield', dist: 'distance', station: 'station' };
+const LIVE_PH = { pos: 'position', ago: 'time', alt: 'altitude', dir: 'direction', hdg: 'heading', af: 'airfield', dist: 'distance', miles: 'miles', station: 'station' };
 
 function callTemplate() {
   const dd = cfg.callTo !== 'field';
   const cs = (cfg.acPrefix ? esc(cfg.acPrefix) + ' ' : '') + (cfg.callsign ? esc(cfg.callsign) : phSpan('callsign')) + (cfg.acType ? ', ' + esc(cfg.acType) : '');
   const pob = (cfg.pob ? esc(cfg.pob) : phSpan('POB')) + ' on board';
   const station = dd ? 'Distress and Diversion' : LV('station');
-  const req = dd ? 'Request position fix and vectors to ' + LV('af') + '.' : 'Request QDM and joining instructions.';
+  const proc = `${dd ? 'Requesting advice, in the meantime proceeding' : 'Proceeding'} ${LV('dir')}, heading ${LV('hdg')}, towards ${LV('af')}, estimated ${LV('dist')} <span class="live" contenteditable="false" data-f="miles"></span>.`;
+  const req = dd ? '' : '<br>Request QDM and joining instructions.';
   return `PAN PAN, PAN PAN, PAN PAN.<br>${station}, ${cs}.<br>Lost GPS and navigation aids.<br>` +
     `Last known position ${LV('pos')}, ${LV('ago')}, altitude approximately ${LV('alt')} feet.<br>` +
-    `Proceeding ${LV('dir')}, heading ${LV('hdg')}, towards ${LV('af')}, estimated ${LV('dist')} miles.<br>` +
-    `${pob}.<br>${req}`;
+    `${pob}.<br><span class="sm">${proc}${req}</span>`;
 }
 
 function curHeadingTrue(now) {
@@ -33,21 +33,29 @@ function curHeadingTrue(now) {
   return null;
 }
 
-const ddmSpoken = (lat, lon) => `${ddm(lat, 'N', 'S', false)} ${ddm(lon, 'E', 'W', true)}`.replace(/[°']/g, ' ').replace(/\s+/g, ' ').trim();
+// degrees and minutes to one decimal place, e.g. "N 51 34.9 W 2 34.6"
+function ddmShort(lat, lon) {
+  const one = (v, pos, neg) => {
+    const a = Math.abs(v); let d = Math.floor(a), m = Math.round((a - d) * 600) / 10;
+    if (m >= 60) { d += 1; m = 0; }
+    return `${v >= 0 ? pos : neg} ${d} ${m.toFixed(1).padStart(4, '0')}`;
+  };
+  return one(lat, 'N', 'S') + ' ' + one(lon, 'E', 'W');
+}
 const thousands = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 function callValues(now) {
   const v = {}, l = S.last;
   const a = GD.good || (l ? { lat: l.lat, lon: l.lon, at: l.at, alt: l.alt } : null);
   if (a) {
-    const ll = ddmSpoken(a.lat, a.lon);
+    const ll = ddmShort(a.lat, a.lon);
     const near = FIELDS.length ? nearestFields(a, 20000, 1)[0] : null;
     let rel = '';
     if (near) {
       const r = distBrg(near.f.lat, near.f.lon, a.lat, a.lon);
-      rel = r.nm < 1 ? `within 1 mile of ${near.f.n}` : `${Math.round(r.nm)} miles ${card8(r.brg)} of ${near.f.n}`;
+      rel = r.nm < 1 ? `within 1 mile of ${near.f.n}` : `${Math.round(r.nm)} mile${Math.round(r.nm) === 1 ? '' : 's'} ${card8(r.brg)} of ${near.f.n}`;
     }
-    v.pos = rel ? rel + ', ' + ll : ll;
+    v.pos = (rel ? esc(rel) + ', ' : '') + `<span class="ll">${esc(ll)}</span>`;   // HTML: the coordinates are shown slightly larger
     const mins = Math.floor((now - a.at) / 60000);
     v.ago = mins < 1 ? 'less than a minute ago' : `${mins} minute${mins === 1 ? '' : 's'} ago`;
     const alt = a.alt != null ? a.alt : (l ? l.alt : null);
@@ -60,7 +68,7 @@ function callValues(now) {
   if (!tf && ref && FIELDS.length) { const n = nearestFields(ref, 20000, 1)[0]; if (n) tf = n.f; }
   if (tf) {
     v.af = tf.n; v.station = tf.n;
-    if (ref) v.dist = String(Math.max(1, Math.round(distBrg(ref.lat, ref.lon, tf.lat, tf.lon).nm)));
+    if (ref) { v.dist = String(Math.max(1, Math.round(distBrg(ref.lat, ref.lon, tf.lat, tf.lon).nm))); v.miles = v.dist === '1' ? 'mile' : 'miles'; }
   }
   v.tf = tf;
   return v;
@@ -70,18 +78,25 @@ function setLive() {
   const now = Date.now(), v = callValues(now);
   callEl.querySelectorAll('.live').forEach(el => {
     const k = el.dataset.f, val = v[k];
-    const txt = val == null || val === '' ? '(' + (LIVE_PH[k] || k) + ')' : val;
-    if (el.textContent !== txt) el.textContent = txt;
-    el.classList.toggle('ph', val == null || val === '');
+    const empty = val == null || val === '';
+    const txt = empty ? '(' + (LIVE_PH[k] || k) + ')' : val;
+    if (k === 'pos' && !empty) { if (el.dataset.h !== txt) { el.innerHTML = txt; el.dataset.h = txt; } }
+    else { if (el.textContent !== txt || el.dataset.h) { el.textContent = txt; el.dataset.h = ''; } }
+    el.classList.toggle('ph', empty);
   });
   const tf = v.tf, fq = tf ? ff(tf) : '';
   const fl = `Emergency frequency 121.500` + (tf ? ` · ${tf.n}: ${fq ? fq + ' MHz' : 'no frequency stored (add it under Airfields)'}` : '');
   $('cFreq').textContent = fl;
+  // big frequency buttons above the map
+  const dd = cfg.callTo !== 'field';
+  $('fbDD').classList.toggle('on', dd); $('fbFld').classList.toggle('on', !dd);
+  $('fbName').textContent = tf ? (tf.id || tf.n) : 'Diversion airfield';
+  $('fbVal').textContent = tf ? (fq || 'no freq') : '–';
   if (CALL.ovOpen) { $('ovTxt').innerHTML = callEl.innerHTML; $('ovFreq').textContent = fl; }
 }
 
 // ---------- read-out panel over the top of the screen ----------
-function markOv() { $('ovDD').classList.toggle('on', cfg.callTo !== 'field'); $('ovFld').classList.toggle('on', cfg.callTo === 'field'); }
+function markOv() { $('fbDD').classList.toggle('on', cfg.callTo !== 'field'); $('fbFld').classList.toggle('on', cfg.callTo === 'field'); $('ovDD').classList.toggle('on', cfg.callTo !== 'field'); $('ovFld').classList.toggle('on', cfg.callTo === 'field'); }
 function openOv() { CALL.ovOpen = true; $('callOv').style.display = 'block'; markOv(); setLive(); $('callOv').scrollTop = 0; }
 function closeOv() { CALL.ovOpen = false; $('callOv').style.display = 'none'; }
 function setCallTo(val) {
@@ -126,6 +141,8 @@ $('cTo').addEventListener('change', e => { if (!setCallTo(e.target.value)) e.tar
 $('ovDD').addEventListener('click', () => setCallTo('dd'));
 $('ovFld').addEventListener('click', () => setCallTo('field'));
 $('ovClose').addEventListener('click', closeOv);
+$('fbDD').addEventListener('click', () => setCallTo('dd'));
+$('fbFld').addEventListener('click', () => setCallTo('field'));
 $('ovEdit').addEventListener('click', () => { closeOv(); $('callDet').open = true; $('callDet').scrollIntoView({ block: 'start' }); });
 $('ovOpen').addEventListener('click', openOv);
 function inputsChanged() {
@@ -151,4 +168,5 @@ setInterval(() => {
   const running = !!S.running, bad = !!(running && S.level >= 2);
   $('btnCallJump').style.display = running || bad ? '' : 'none';
   $('btnCallJump').style.background = bad ? '#7a2a10' : '';
+  $('btnCallJump').style.display = running ? 'block' : 'none';
 }, 1000);

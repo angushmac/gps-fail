@@ -22,8 +22,10 @@
   h1{font-size:18px;margin:0;letter-spacing:.5px}
   #bat{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--card);color:var(--dim);border:1px solid var(--line);margin-right:6px}
   #net{font-size:12px;padding:3px 8px;border-radius:99px;background:var(--card);color:var(--dim);border:1px solid var(--line)}
-  #status{border-radius:14px;padding:7px 12px;text-align:center;background:var(--idle);transition:background .3s}
-  #status .big{font-size:30px;line-height:1.15;font-weight:800;letter-spacing:1px}
+  #status{position:sticky;top:0;z-index:50;border-radius:14px;padding:7px 78px 7px 12px;text-align:center;background:var(--idle);transition:background .3s;box-shadow:0 0 0 6px var(--bg)}
+  #btnCallJump{position:absolute;right:8px;top:50%;transform:translateY(-50%);flex:none;display:none;width:62px;padding:5px 0;font-size:12px;line-height:1.2;border-radius:10px;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.85);color:#fff}
+  #status.lv1 #btnCallJump{color:#fff}
+  #status .big{font-size:28px;line-height:1.15;font-weight:800;letter-spacing:1px}
   #status .sub{font-size:15px;margin-top:1px;min-height:21px}
   #status.lv0{background:var(--good)}
   #status.lv1{background:var(--warn);color:#1a1200}
@@ -111,9 +113,37 @@
   .dv.sel .gobtn{background:#12506b;border-color:#4dd0ff}
   #callOv{position:fixed;top:0;left:50%;transform:translateX(-50%);width:100%;max-width:640px;z-index:100;background:#10192b;border-bottom:3px solid var(--poor);padding:max(10px,env(safe-area-inset-top)) 12px 12px;max-height:82vh;overflow:auto;box-shadow:0 8px 28px rgba(0,0,0,.7);display:none}
   #callOv .ovh{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
-  #callOv .ovh button{padding:9px 11px}
-  #callOv button.on{background:#2d6cdf;color:#fff;border-color:#2d6cdf}
+  #callOv .ovh button{padding:11px 12px;color:#fff;border:3px solid transparent;opacity:.5;font-size:16px}
+  #callOv .ovh button.on{opacity:1;border-color:#fff}
+  #ovDD{background:#c62828;flex:1.6}
+  #ovFld{background:#2e8b2a;flex:1.1}
+  #ovClose{background:#4a4f5c;flex:0 0 auto;opacity:1!important}
+  .ll{font-size:1.15em;font-weight:600;white-space:nowrap}
   #ovTxt{font-size:21px;line-height:1.5;margin-top:4px}
+  .wh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+  .chip{font-size:12px;font-weight:700;padding:2px 10px;border-radius:99px;background:var(--line);color:var(--txt)}
+  .chip.High{background:#1f6b3a}
+  .chip.Medium{background:#8a6a00}
+  .chip.Low{background:#8a2a1a}
+  .wgrid{grid-template-columns:1.15fr 1fr;gap:10px;align-items:center}
+  #wBig{font-size:28px;font-weight:800;line-height:1.1}
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:13px;align-items:baseline}
+  .kv span{color:var(--dim)}
+  .kv b{font-variant-numeric:tabular-nums;font-weight:600}
+  .wrow{display:flex;gap:10px;align-items:center;margin-top:8px}
+  .wrow select{flex:0 0 52%;min-width:0}
+  #divCard{scroll-margin-top:84px}
+  #freqBar{display:flex;gap:8px;margin:4px 0 6px}
+  .fb{display:flex;flex-direction:column;align-items:center;padding:8px 6px;border:3px solid transparent;opacity:.55;color:#fff}
+  .fb .fl{font-size:12px;font-weight:600;line-height:1.2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fb .fv{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15}
+  #fbDD{background:#c62828}
+  #fbFld{background:#2e8b2a}
+  .fb.on{opacity:1;border-color:#fff}
+  .mctl{display:flex;gap:6px;align-items:center;margin:6px 0}
+  .mctl button{flex:1;padding:10px 4px;font-size:14px}
+  #mapRng{flex:0 0 auto;font-weight:700;min-width:46px;text-align:center}
+  #callOv .sm,#ovTxt .sm,#callTxt .sm{font-size:.82em;line-height:1.4}
 </style>
 </head>
 <body>
@@ -122,9 +152,9 @@
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
-<div id="status"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start (below the wind panel) to begin</div></div>
+<div id="status"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start (below the wind panel) to begin</div>
+  <button id="btnCallJump" aria-label="Radio call read-out">📻<br>RADIO</button></div>
 <div id="msg"></div>
-<button id="btnCallJump" class="sec" style="display:none;width:100%;margin:6px 0;border-color:var(--poor)">Radio call: show read-out ▼</button>
 
 <div class="card" id="navCard" style="display:none">
   <div class="gh"><h2 style="margin:0">Going to</h2><button id="gCancel" class="sec mini">Cancel</button></div>
@@ -151,7 +181,7 @@
 <div class="grid">
   <div class="m"><div class="l">Accuracy</div><div class="v"><span id="vAcc">–</span> <small>m</small></div></div>
   <div class="m"><div class="l">Last fix</div><div class="v"><span id="vAge">–</span> <small>s ago</small></div></div>
-<div class="card" id="dr" style="grid-column:1/-1;margin:0"><h2>Estimated position (dead reckoning)</h2>
+<div class="card" id="dr" style="grid-column:1/-1;margin:0"><h2 id="drH">Estimated position (dead reckoning)</h2>
   <div class="pos" id="drPos">–</div>
   <div class="note" id="drNote"></div>
 </div>
@@ -167,25 +197,41 @@
 </div>
 
 <div class="card" id="divCard"><h2>Nearest airfields</h2>
+  <div id="freqBar">
+    <button id="fbDD" class="fb"><span class="fl">Distress &amp; Diversion</span><span class="fv">121.500</span></button>
+    <button id="fbFld" class="fb"><span class="fl" id="fbName">Diversion airfield</span><span class="fv" id="fbVal">–</span></button>
+  </div>
   <canvas id="divMap" aria-label="North-up map of nearby airfields"></canvas>
-  <div class="note">North up, aircraft at centre. Map range
-    <select id="mapRange"><option value="auto">auto</option><option value="5">5 nm</option><option value="10">10 nm</option><option value="25">25 nm</option>
-    <option value="50">50 nm</option><option value="100">100 nm</option><option value="150">150 nm</option></select></div>
+  <div class="mctl">
+    <button id="mapOut" class="sec mini" aria-label="Zoom out">− Zoom out</button>
+    <span id="mapRng">5 nm</span>
+    <button id="mapIn" class="sec mini" aria-label="Zoom in">Zoom in +</button>
+    <button id="mapClose" class="sec mini">Close map</button>
+  </div>
   <div class="note" id="divHdr"></div>
   <div id="divList"></div>
 </div>
 
-<div class="card"><h2>Wind estimate</h2>
+<div class="card">
+  <div class="wh"><h2 style="margin:0">Wind estimate</h2><span id="wChip" class="chip"></span></div>
   <div class="wgrid">
-    <div><div id="wBig">–</div><div id="wSub" class="note"></div><div id="wDet" class="note"></div></div>
-    <div><div id="wPhase" class="note"></div>
-      <select id="selPhase" aria-label="Flight phase">
-        <option value="auto">Phase: auto-detect</option>
-        <option value="climb">Phase: climb</option>
-        <option value="cruise">Phase: cruise</option>
-        <option value="descent">Phase: cruise-descent</option>
-      </select></div>
+    <div id="wBig">–</div>
+    <div class="kv">
+      <span>Updated</span><b id="wUpd">–</b>
+      <span>Altitude</span><b id="wAlt">–</b>
+      <span>Accuracy</span><b id="wTol">–</b>
+    </div>
   </div>
+  <div class="wrow">
+    <select id="selPhase" aria-label="Flight phase">
+      <option value="auto">Phase: auto-detect</option>
+      <option value="climb">Phase: climb</option>
+      <option value="cruise">Phase: cruise</option>
+      <option value="descent">Phase: cruise-descent</option>
+    </select>
+    <span id="wPhase" class="note"></span>
+  </div>
+  <div id="wDet" class="note" style="margin-top:6px"></div>
 </div>
 
 <div class="row">
@@ -285,7 +331,7 @@
   <div class="note" id="bkMsg"></div>
 </details>
 
-<div class="card"><h2>Event log</h2><div id="log"><div>No events yet</div></div></div>
+<details id="logDet"><summary>Event log</summary><div id="log" style="margin-top:8px"><div>No events yet</div></div></details>
 
 <div class="card" id="trkCard"><h2>Saved tracks</h2>
   <div class="note" id="trkInfo"></div>
@@ -293,7 +339,7 @@
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </div>
 
-<p class="note">GPS FAIL v5.2</p>
+<p class="note">GPS FAIL v5.4</p>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
@@ -301,16 +347,24 @@
   Keep the app in the foreground with the screen on (a wake lock is requested), and test tones/volume
   with your headset on the ground before flying.
 </p>
+<p class="note">
+  Map and airfield list: north up, aircraft (or its dead-reckoned position) at the centre; the dashed ring is half
+  the range shown. Steering headings use your cruise speed (entered as IAS, converted to TAS for altitude) and the
+  latest wind estimate, or calm air if there is none. The wind estimate assumes aeroplane speeds and is shown only
+  above about 50 mph ground speed. Dead reckoning relies on the phone being held flat with its top pointing forward,
+  and its error grows with time. Check each airfield's status, runway, PPR and frequency against current
+  information before use.
+</p>
 
 <div id="callOv" role="dialog" aria-label="Radio call read-out">
   <div class="ovh">
-    <button id="ovDD" class="sec mini">D&amp;D</button>
-    <button id="ovFld" class="sec mini">Airfield</button>
-    <button id="ovEdit" class="sec mini">Edit</button>
-    <button id="ovClose" class="stop mini" style="margin-left:auto">✕ Dismiss</button>
+    <button id="ovDD">SOS ~ D&amp;D</button>
+    <button id="ovFld">Divert to</button>
+    <button id="ovClose">✕ Dismiss</button>
   </div>
   <div class="note" id="ovFreq"></div>
   <div id="ovTxt"></div>
+  <button id="ovEdit" class="sec mini" style="margin-top:8px">Edit this text…</button>
 </div>
 
 <script src="app.js"></script>
