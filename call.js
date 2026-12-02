@@ -93,7 +93,11 @@ function setLive() {
   $('fbName').textContent = dd ? 'Distress & Diversion' : (tf ? (tf.id || tf.n) : 'Diversion airfield');
   $('fbVal').textContent = dd ? '121.500' : (tf ? (fq || 'no freq') : '–');
   $('fbSw').textContent = dd ? 'tap to switch to diversion airfield' : 'tap to switch to Distress & Diversion';
-  if (CALL.ovOpen) { $('ovTxt').innerHTML = callEl.innerHTML; $('ovFreq').textContent = fl; }
+  if (CALL.ovOpen) {
+    $('ovTxt').innerHTML = callEl.innerHTML;
+    $('ovFq').textContent = tf && fq ? fq : '–';
+    $('ovAf').textContent = tf ? '= ' + tf.n : '';
+  }
 }
 
 // ---------- read-out panel over the top of the screen ----------

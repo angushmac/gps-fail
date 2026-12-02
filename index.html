@@ -8,7 +8,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
 <title>GPS FAIL</title>
 <style>
   :root{
@@ -112,12 +113,18 @@
   .gobtn{margin-top:6px;padding:13px;border-radius:12px;background:var(--bg);border:1px solid var(--line);text-align:center;font-weight:700;font-size:17px}
   .dv.sel .gobtn{background:#12506b;border-color:#4dd0ff}
   #callOv{position:fixed;top:0;left:50%;transform:translateX(-50%);width:100%;max-width:640px;z-index:100;background:#10192b;border-bottom:3px solid var(--poor);padding:max(10px,env(safe-area-inset-top)) 12px 12px;max-height:82vh;overflow:auto;box-shadow:0 8px 28px rgba(0,0,0,.7);display:none}
-  #callOv .ovh{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
-  #callOv .ovh button{padding:11px 12px;color:#fff;border:3px solid transparent;opacity:.5;font-size:16px}
+  #callOv .ovh{display:grid;grid-template-columns:1.5fr 1.35fr .8fr;gap:6px;margin-bottom:6px;align-items:start}
+  #callOv .ovh button{padding:11px 12px;color:#fff;border:3px solid transparent;opacity:.7;font-size:16px}
   #callOv .ovh button.on{opacity:1;border-color:#fff}
-  #ovDD{background:#c62828;flex:1.6}
-  #ovFld{background:#2e8b2a;flex:1.1}
-  #ovClose{background:#4a4f5c;flex:0 0 auto;opacity:1!important}
+  #callOv .ovh button{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1;padding:8px 4px;min-width:0}
+  #ovDD{background:#c62828}
+  #ovFld{background:#2e8b2a}
+  .ol{font-size:13px;font-weight:700}
+  .of{font-size:clamp(20px,6.6vw,28px);font-weight:800;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .of small{font-size:.5em;font-weight:700}
+  #ovDis{min-width:0}
+  #ovClose{width:100%;background:#4a4f5c;opacity:1!important;font-size:13px;padding:8px 2px!important}
+  #ovAf{font-size:13px;color:#cfd8ec;text-align:center;margin-top:4px;line-height:1.2;overflow-wrap:anywhere}
   .ll{font-size:1.15em;font-weight:600;white-space:nowrap}
   #ovTxt{font-size:21px;line-height:1.5;margin-top:4px}
   .wh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
@@ -145,6 +152,13 @@
   .mctl button{flex:1;padding:10px 4px;font-size:14px}
   #mapRng{flex:0 0 auto;font-weight:700;min-width:46px;text-align:center}
   #callOv .sm,#ovTxt .sm,#callTxt .sm{font-size:.82em;line-height:1.4}
+  .wu{font-size:13px;color:var(--dim)}
+  .wu b{color:var(--txt);font-weight:600}
+  #wDet{margin-top:6px}
+  #wDet:empty{display:none}
+  .wh{margin-bottom:4px}
+  .wrow{margin-top:4px}
+  #navCard{scroll-margin-top:84px}
 </style>
 </head>
 <body>
@@ -206,6 +220,7 @@
     <button id="mapOut" class="sec mini" aria-label="Zoom out">− Zoom out</button>
     <span id="mapRng">5 nm</span>
     <button id="mapIn" class="sec mini" aria-label="Zoom in">Zoom in +</button>
+    <button id="mapTrack" class="sec mini" style="display:none">Track</button>
     <button id="mapClose" class="sec mini">Close map</button>
   </div>
   <div class="note" id="divHdr"></div>
@@ -213,11 +228,10 @@
 </div>
 
 <div class="card">
-  <div class="wh"><h2 style="margin:0">Wind estimate</h2><span id="wChip" class="chip"></span></div>
+  <div class="wh"><h2 style="margin:0">Wind estimate</h2><span class="wu">Updated <b id="wUpd">–</b> <span id="wChip" class="chip"></span></span></div>
   <div class="wgrid">
     <div id="wBig">–</div>
     <div class="kv">
-      <span>Updated</span><b id="wUpd">–</b>
       <span>Altitude</span><b id="wAlt">–</b>
       <span>Accuracy</span><b id="wTol">–</b>
     </div>
@@ -231,7 +245,7 @@
     </select>
     <span id="wPhase" class="note"></span>
   </div>
-  <div id="wDet" class="note" style="margin-top:6px"></div>
+  <div id="wDet" class="note"></div>
 </div>
 
 <div class="row">
@@ -337,7 +351,7 @@
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </details>
 
-<p class="note">GPS FAIL v5.5</p>
+<p class="note">GPS FAIL v5.6</p>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
@@ -356,11 +370,10 @@
 
 <div id="callOv" role="dialog" aria-label="Radio call read-out">
   <div class="ovh">
-    <button id="ovDD">SOS ~ D&amp;D</button>
-    <button id="ovFld">Divert to</button>
-    <button id="ovClose">✕ Dismiss Radio</button>
+    <button id="ovDD"><span class="ol">SOS ~ D&amp;D</span><span class="of">121.5 <small>7700</small></span></button>
+    <button id="ovFld"><span class="ol">Divert to</span><span class="of" id="ovFq">–</span></button>
+    <div id="ovDis"><button id="ovClose">✕ Dismiss Radio</button><div id="ovAf"></div></div>
   </div>
-  <div class="note" id="ovFreq"></div>
   <div id="ovTxt"></div>
   <button id="ovEdit" class="sec mini" style="margin-top:8px">Edit this text…</button>
 </div>

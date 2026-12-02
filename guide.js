@@ -153,10 +153,13 @@ function drEstimate() {
   return { lat: d.lat, lon: d.lon, note, t0: d.t0 };
 }
 
+// after the phone was away (call, other app, screen off): carry the dead-reckoned position forward at the last velocity
+function guideResume(sec) { if (GD.dr && sec > 2) drStep(Math.min(3600, sec), Date.now()); }
+
 // ---------- 1 Hz tick ----------
 function guideTick() {
   const now = Date.now();
-  const gap = S.lastFixAt ? (now - S.lastFixAt) / 1000 : (S.running ? (now - S.startedAt) / 1000 : 0);
+  const gap = S.lastFixAt ? (now - Math.max(S.lastFixAt, S.resumedAt || 0)) / 1000 : (S.running ? (now - S.startedAt) / 1000 : 0);
   const degraded = !!(S.running && S.last && (S.level >= 2 || gap >= cfg.warnGap));
   if (degraded) {
     if (!GD.dr) drActivate(now);
@@ -213,6 +216,7 @@ function drawDial(cur, desired) {
 function renderGuide(now) {
   GD.lastRender = now;
   const card = $('navCard'), t = GD.target;
+  $('mapTrack').style.display = t ? '' : 'none';
   if (!t) { card.style.display = 'none'; return; }
   card.style.display = 'block';
   $('gTitle').textContent = (t.id ? t.id + ' · ' : '') + t.n + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '') + (ff(t) ? ` · ${ff(t)} MHz` : '');
@@ -296,6 +300,7 @@ $('divList').addEventListener('click', e => {
   if (f) setTarget(f);
 });
 $('gCancel').addEventListener('click', cancelTarget);
+$('mapTrack').addEventListener('click', () => $('navCard').scrollIntoView({ behavior: 'smooth', block: 'start' }));
 $('gMap').addEventListener('click', () => {
   const was = NAV.showDiv || (S.running && S.level >= 2 && !NAV.closed);
   NAV.showDiv = true; NAV.closed = false; NAV.keepRange = true; navRender();

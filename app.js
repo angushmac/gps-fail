@@ -122,8 +122,25 @@ async function requestWake() {
     }
   } catch (e) {}
 }
+// A phone call, another app, a notification shade or a screen lock can pause web pages. When the app is back on screen it
+// carries on by itself: it restarts the position feed, re-takes the screen wake lock, and gives the GPS a few seconds to
+// deliver a fresh fix before judging it (the time away is not mistaken for a GPS failure).
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && S.running && !S.wake) requestWake();
+  if (document.visibilityState === 'hidden') { if (S.running) S.hiddenAt = Date.now(); return; }
+  if (!S.running) return;
+  const now = Date.now(), away = S.hiddenAt ? (now - S.hiddenAt) / 1000 : 0;
+  S.hiddenAt = 0;
+  if (!S.wake) requestWake();
+  if (actx && actx.state === 'suspended') { try { actx.resume(); } catch (e) {} }
+  if (away >= 3) {
+    S.lagBase = null; S.staleRun = 0; S.resumedAt = now; S.lowerSince = 0; S.level = 0; S.reasons = []; S.lastAlertAt = now;   // start judging afresh
+    if (S.watchId != null) navigator.geolocation.clearWatch(S.watchId);
+    S.watchId = navigator.geolocation.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+    if (typeof guideResume === 'function') guideResume(away);
+    log(`Back on screen after ${gapTxt(away)} away: monitoring resumed (nothing was monitored while away)`);
+    showMsg(`Monitoring resumed after ${gapTxt(away)} away. The app cannot watch the GPS while it is hidden.`);
+    setTimeout(() => { if (S.resumedAt === now) showMsg(''); }, 15000);
+  }
 });
 
 // ---------- geolocation ----------
@@ -136,7 +153,7 @@ function start() {
   S.startedAt = Date.now();
   S.lastFixAt = 0; S.last = null; S.samples = []; S.track = [];
   S.fixes = 0; S.errors = 0; S.lastErr = null; S.lagBase = null; S.lastTs = 0; S.stale = 0; S.staleRun = 0;
-  S.level = 0; S.lowerSince = 0; S.lastAlertAt = 0;
+  S.level = 0; S.lowerSince = 0; S.lastAlertAt = 0; S.resumedAt = 0; S.hiddenAt = 0;
   if (typeof navReset === 'function') navReset();
   if (typeof tracksBegin === 'function') tracksBegin();
   if (typeof guideReset === 'function') guideReset();
@@ -161,7 +178,7 @@ function onFix(p) {
   // test mode: pretend GPS has failed, but remember where we really are so dead reckoning can be checked
   if (S.sim) { S.truth = { lat: c.latitude, lon: c.longitude, at: now }; return; }
   // Ignore repeated or stale positions that some phones keep re-delivering when the receiver has lost the signal.
-  const ts = p.timestamp || now, lag = now - ts;
+  const ts = p.timestamp || now, lag = Math.max(0, now - ts);
   if (S.lagBase == null || lag < S.lagBase) S.lagBase = lag;
   // exact repeat of the previous fix: not a new measurement
   if (ts === S.lastTs && S.last && c.latitude === S.last.lat && c.longitude === S.last.lon) { S.stale++; evaluate(); return; }
@@ -219,7 +236,7 @@ function evaluate() {
     if (!S.running) {
       S.level = 0; S.reasons = []; S.acquiring = false; render(); return;
     }
-    const ref = S.lastFixAt || S.startedAt;
+    const ref = Math.max(S.lastFixAt || S.startedAt, S.resumedAt || 0);
     const gap = (now - ref) / 1000;
     S.gap = gap;
     if (!S.lastFixAt && gap < cfg.acquire) {

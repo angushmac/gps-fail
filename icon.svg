@@ -1,9 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#0b1220"/>
-  <g fill="none" stroke="#1fa85a" stroke-width="28" stroke-linecap="round">
-    <path d="M120 300a190 190 0 0 1 272 0"/>
-    <path d="M168 348a122 122 0 0 1 176 0"/>
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16243f"/><stop offset="1" stop-color="#0b1220"/></linearGradient></defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <!-- signal arcs weakening: green, amber, broken red -->
+  <g fill="none" stroke-linecap="round" stroke-width="26">
+    <path d="M150 372a150 150 0 0 1 212 0" stroke="#27c46b"/>
+    <path d="M108 330a210 210 0 0 1 296 0" stroke="#f0b429"/>
+    <path d="M66 288a270 270 0 0 1 380 0" stroke="#e5484d" stroke-dasharray="46 40"/>
   </g>
-  <circle cx="256" cy="396" r="26" fill="#1fa85a"/>
-  <path d="M256 92l40 90h-80z" fill="#e8eefc"/>
+  <circle cx="256" cy="396" r="24" fill="#27c46b"/>
+  <!-- aircraft, nose up -->
+  <path transform="translate(38 -26) scale(.85)" d="M256 120c10 0 16 10 16 24v54l78 46v24l-78-22v40l26 20v20l-42-10-42 10v-20l26-20v-40l-78 22v-24l78-46v-54c0-14 6-24 16-24z" fill="#f2f6ff"/>
 </svg>

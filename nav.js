@@ -258,8 +258,8 @@ function renderWind(now) {
     $('wUpd').textContent = '–'; $('wAlt').textContent = '–'; $('wTol').textContent = '–';
     $('wDet').textContent = S.running
       ? (S.last && S.last.spd != null && S.last.spd * KT < WIND_MIN_KT && S.level < 2
-          ? 'No wind estimate below about 50 mph ground speed.'
-          : `Collecting data (${NAV.windN} samples). Needs a minute or so above 50 mph ground speed.`)
+          ? 'No wind below 50 mph ground speed'
+          : 'Computing; allow 1+ min at 50+ kt')
       : 'Starts after you press Start and are flying.';
     return;
   }
@@ -572,7 +572,7 @@ function drawDivMap(ref, rows, now) {
   // dead reckoning: dotted line from the last real fix to the estimated position (no change of track assumed)
   if (ref.est && S.last) {
     const lx = px(S.last.lon), ly = py(S.last.lat);
-    g.setLineDash([2, 5]); g.lineCap = 'round'; g.strokeStyle = '#ff8a3d'; g.lineWidth = 2.5;
+    g.setLineDash([1, 5]); g.lineCap = 'round'; g.strokeStyle = '#ff8a3d'; g.lineWidth = 3.5;
     g.beginPath(); g.moveTo(lx, ly);
     const tl = GD.dr && GD.dr.trail ? GD.dr.trail : [];
     for (const q of tl) g.lineTo(px(q[1]), py(q[0]));
@@ -580,7 +580,7 @@ function drawDivMap(ref, rows, now) {
     g.setLineDash([]); g.lineCap = 'butt';
     g.strokeStyle = '#ff8a3d'; g.lineWidth = 2; g.beginPath(); g.arc(lx, ly, 4, 0, 2 * Math.PI); g.stroke();
     g.fillStyle = '#ff8a3d'; g.font = '11px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
-    g.fillText('last fix', lx + 8, ly);
+    g.fillText('last fix · dotted = your DR path', lx + 8, ly);
   }
 
   // wind triangle inset (bottom right): air vector + wind = ground vector
