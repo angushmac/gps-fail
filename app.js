@@ -223,6 +223,7 @@ function trend() {
   return null;
 }
 
+const MAX_ALERTS = 3;   // each warning is given this many times, then falls silent until the level changes
 const gapTxt = g => g < 90 ? Math.round(g) + ' s' : Math.round(g / 60) + ' min';
 
 function evaluate() {
@@ -271,12 +272,13 @@ function evaluate() {
   const prev = S.level;
   S.level = lvl; S.acquiring = acquiring; S.reasons = reasons;
 
-  if (lvl > prev) { fireAlert(lvl); log(`${LEVELS[lvl]}: ${reasons.join('; ')}`); }
-  else if (lvl === 0 && prev > 0) { fireRecovered(); log('GPS signal recovered'); }
-  else if (lvl < prev) { log(`Improved to ${LEVELS[lvl]}`); }
+  if (lvl > prev) { S.alertN = 1; fireAlert(lvl); log(`${LEVELS[lvl]}: ${reasons.join('; ')}`); }
+  else if (lvl === 0 && prev > 0) { S.alertN = 0; fireRecovered(); log('GPS signal recovered'); }
+  else if (lvl < prev) { S.alertN = 1; log(`Improved to ${LEVELS[lvl]}`); }
   else if (lvl >= 1) {
     const every = lvl === 3 ? 6000 : lvl === 2 ? 12000 : 30000;
-    if (now - S.lastAlertAt >= every) fireAlert(lvl);
+    // repeat the warning only a few times: after that the on-screen status says it all and the pilot is left in peace
+    if (now - S.lastAlertAt >= every && (S.alertN || 0) < MAX_ALERTS) { S.alertN = (S.alertN || 0) + 1; fireAlert(lvl); }
   }
   render();
 }
@@ -402,6 +404,9 @@ render();
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js').then(r => { try { r.update(); } catch (e) {} }).catch(() => {});
+    // a newer copy of the app has been installed: switch to it (only when not monitoring)
+    let had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !S.running) location.reload(); had = true; });
   });
 }

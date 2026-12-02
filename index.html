@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GPS FAIL">
+<meta name="application-name" content="GPS FAIL">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -31,7 +33,7 @@
   #status.lv0{background:var(--good)}
   #status.lv1{background:var(--warn);color:#1a1200}
   #status.lv2{background:var(--poor)}
-  #status.lv3{background:var(--lost);animation:flash .7s steps(1) infinite}
+  #status.lv3{background:var(--lost);animation:flash .7s steps(1) 5}
   #status.acq{background:#2c5aa0}
   @keyframes flash{50%{background:#5a0f0f}}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
@@ -145,7 +147,7 @@
   .fb.fld{background:#2e8b2a}
   .fb .fs{font-size:11px;opacity:.85}
   #btnSim{flex:.55;font-size:12px;padding:8px 4px;line-height:1.15}
-  #status.slow.lv3{animation-duration:2.6s}
+  #status.slow.lv3{animation-duration:2.6s;animation-iteration-count:2}
   .fb .fl{font-size:15px;font-weight:600;line-height:1.2;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .fb .fv{font-size:44px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15}
   .mctl{display:flex;gap:6px;align-items:center;margin:6px 0}
@@ -163,7 +165,7 @@
 </head>
 <body>
 <header>
-  <h1>GPS FAIL</h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.6a</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
@@ -216,7 +218,7 @@
     <button id="fbOne" class="fb"><span class="fl" id="fbName">Distress &amp; Diversion</span><span class="fv" id="fbVal">121.500</span><span class="fs" id="fbSw">tap to switch</span></button>
   </div>
   <canvas id="divMap" aria-label="North-up map of nearby airfields"></canvas>
-  <div class="mctl">
+  <div class="mctl" id="mapCtl">
     <button id="mapOut" class="sec mini" aria-label="Zoom out">− Zoom out</button>
     <span id="mapRng">5 nm</span>
     <button id="mapIn" class="sec mini" aria-label="Zoom in">Zoom in +</button>
@@ -351,7 +353,7 @@
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </details>
 
-<p class="note">GPS FAIL v5.6</p>
+<p class="note">GPS FAIL v5.6a</p>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the

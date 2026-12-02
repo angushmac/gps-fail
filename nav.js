@@ -195,7 +195,7 @@ function renderDiv(now) {
   }
   card.style.display = 'block';
   card.classList.toggle('alert', auto);
-  $('divMap').style.display = 'none';
+  $('divMap').style.display = 'none'; $('mapCtl').style.display = 'none';   // map controls only appear when a map is drawn
   const list = $('divList'), hdr = $('divHdr');
   const setNote = html => { list.dataset.sig = ''; list.innerHTML = html; };
   const ref = refPosition(now);
@@ -278,7 +278,7 @@ function navRender() {
   const now = Date.now();
   renderWind(now);
   renderDiv(now);
-  $('btnDiv').textContent = NAV.showDiv ? 'Hide airfields' : 'Nearest airfields';
+  $('btnDiv').textContent = $('divCard').style.display === 'block' ? 'Hide airfields' : 'Nearest airfields';
 }
 
 // ---------- airfield data ----------
@@ -517,7 +517,7 @@ function drawWindInset(g, x, y, bw, bh) {
 
 function drawDivMap(ref, rows, now) {
   const cv = $('divMap');
-  cv.style.display = 'block';
+  cv.style.display = 'block'; $('mapCtl').style.display = 'flex';
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
@@ -636,7 +636,11 @@ function drawDivMap(ref, rows, now) {
 
 
 // ---------- wiring ----------
-$('btnDiv').addEventListener('click', () => { NAV.showDiv = !NAV.showDiv; navRender(); });
+$('btnDiv').addEventListener('click', () => {
+  const open = $('divCard').style.display !== 'none';   // also closes a card that opened by itself on GPS loss
+  if (open) { NAV.showDiv = false; NAV.closed = true; } else { NAV.showDiv = true; NAV.closed = false; }
+  navRender();
+});
 $('selPhase').addEventListener('change', e => {
   NAV.override = e.target.value === 'auto' ? null : e.target.value;
   NAV.phase = NAV.override || NAV.autoPhase;
