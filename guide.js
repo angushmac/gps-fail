@@ -157,6 +157,15 @@ function drEstimate() {
 function guideResume(sec) { if (GD.dr && sec > 2) drStep(Math.min(3600, sec), Date.now()); }
 
 // ---------- 1 Hz tick ----------
+// one predicted point per second while dead reckoning is running (with the real position too, in a simulation)
+function drLog(now) {
+  const d = GD.dr; if (!d || d.noData || !S.running) return;
+  const last = S.drTrack[S.drTrack.length - 1];
+  if (last && now - last[0] < 1000) return;
+  const hdg = d.v && d.v.hdg != null ? d.v.hdg : null;
+  S.drTrack.push([now, d.lat, d.lon, S.sim && S.truth ? S.truth.lat : null, S.sim && S.truth ? S.truth.lon : null, hdg, 0]);
+}
+
 function guideTick() {
   const now = Date.now();
   const gap = S.lastFixAt ? (now - Math.max(S.lastFixAt, S.resumedAt || 0)) / 1000 : (S.running ? (now - S.startedAt) / 1000 : 0);
@@ -164,8 +173,16 @@ function guideTick() {
   if (degraded) {
     if (!GD.dr) drActivate(now);
     else drStep(Math.min(10, (now - GD.dr.tAt) / 1000), now);
+    drLog(now);
   } else {
-    if (GD.dr) { GD.dr = null; log('Dead reckoning ended (GPS back)'); }
+    if (GD.dr) {
+      const L = S.last, j = L ? distBrg(GD.dr.lat, GD.dr.lon, L.lat, L.lon) : null;
+      const mins = (now - GD.dr.t0) / 60000;
+      const msg = j ? `Dead reckoning ended (GPS back): the estimate was ${j.nm.toFixed(2)} nm from the GPS fix after ${mins.toFixed(1)} min` : 'Dead reckoning ended (GPS back)';
+      log(msg); S.drNotes.push(msg);
+      if (L) S.drTrack.push([now, L.lat, L.lon, L.lat, L.lon, null, 1]);   // final point = the real fix: the "jump"
+      GD.dr = null;
+    }
     // learn how the phone compass relates to GPS while GPS is good
     if (S.running && compassOk(now)) {
       const m = measured(now);
@@ -323,6 +340,11 @@ $('gMode').addEventListener('change', e => { cfg.drMode = e.target.value; saveCf
 $('btnStart').addEventListener('click', startCompass);
 $('btnSim').addEventListener('click', () => {
   if (!S.running && !S.sim) { showMsg('Press Start first, then simulate a GPS loss.'); return; }
+  if (S.sim && GD.dr && S.truth) {   // ending a simulation: report how far the estimate had drifted
+    const j = distBrg(GD.dr.lat, GD.dr.lon, S.truth.lat, S.truth.lon), mins = (Date.now() - GD.dr.t0) / 60000;
+    const msg = `Simulation ended: dead-reckoned position was ${j.nm.toFixed(2)} nm from the real position after ${mins.toFixed(1)} min and ${GD.dr.dist.toFixed(1)} nm flown`;
+    log(msg); S.drNotes.push(msg);
+  }
   S.sim = !S.sim; S.truth = null;
   $('btnSim').textContent = S.sim ? 'END simulation' : 'Simulate GPS loss';
   $('btnSim').classList.toggle('stop', S.sim);

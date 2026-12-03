@@ -121,6 +121,11 @@ function flush(final) {
   const chunks = [];
   for (let i = from; i <= last; i++) chunks.push({ tid: id, idx: i, pts: pts.slice(i * CHUNK, (i + 1) * CHUNK).map(pack) });
   const meta = { id, name: 'Recording…', start: pts[0][0], end: pts[n - 1][0], n, dist: REC.dist, maxAlt: REC.maxAlt, live: !final };
+  if (S.drTrack && S.drTrack.length) {      // predicted (dead-reckoned) positions, kept with the track
+    const r = v => v == null ? null : +v.toFixed(6);
+    meta.dr = S.drTrack.map(p => [p[0], r(p[1]), r(p[2]), r(p[3]), r(p[4]), p[5] == null ? null : Math.round(p[5]), p[6] || 0]);
+    meta.drNote = (S.drNotes || []).join(' | ');
+  }
   if (final) meta.name = defaultName(pts[0], pts[n - 1]);
   return dbDo(['tracks', 'chunks'], 'readwrite', t => {
     const cs = t.objectStore('chunks');
@@ -137,16 +142,45 @@ function tracksEnd() {
 window.addEventListener('pagehide', () => { if (REC.id != null) flush(false); });
 
 // ---------- GPX ----------
-function buildGPX(m, pts) {
-  const iso = t => new Date(t).toISOString();
+// Only strictly later points are written, so every viewer sees a clean chronological track.
+function monotonic(pts) {
+  const out = []; let last = -Infinity;
+  [...pts].sort((a, b) => a[0] - b[0]).forEach(p => { if (p[0] > last) { out.push(p); last = p[0]; } });
+  return out;
+}
+const gpxHead = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="GPS FAIL" xmlns="http://www.topografix.com/GPX/1/1">\n';
+const iso = t => new Date(t).toISOString();
+const trkXml = (name, desc, rows) => `<trk><name>${esc(name)}</name><desc>${esc(desc)}</desc><trkseg>\n${rows.join('\n')}\n</trkseg></trk>`;
+
+function buildGPX(m, pts0) {
+  const pts = monotonic(pts0);
   const desc = `${fmtDur(m.end - m.start)}, ${m.dist.toFixed(1)} nm, ${pts.length} points`;
-  const body = pts.map(p =>
-    `<trkpt lat="${p[1]}" lon="${p[2]}">${p[3] != null ? `<ele>${p[3]}</ele>` : ''}<time>${iso(p[0])}</time></trkpt>`).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="GPS FAIL" xmlns="http://www.topografix.com/GPX/1/1">\n` +
-    `<metadata><name>${esc(m.name)}</name><desc>${esc(desc)}</desc><time>${iso(m.start)}</time></metadata>\n` +
-    `<trk><name>${esc(m.name)}</name><desc>${esc(desc)}</desc><trkseg>\n${body}\n</trkseg></trk>\n</gpx>`;
+  const rows = pts.map(p => `<trkpt lat="${p[1]}" lon="${p[2]}">${p[3] != null ? `<ele>${p[3]}</ele>` : ''}<time>${iso(p[0])}</time></trkpt>`);
+  return gpxHead + `<metadata><name>${esc(m.name)}</name><desc>${esc(desc)}</desc><time>${iso(pts[0][0])}</time></metadata>\n` +
+    trkXml(m.name, desc, rows) + '\n</gpx>';
 }
 
+// Dead-reckoning log: predicted track, the real GPS track over the same period, and start/end markers.
+function buildDrGPX(m, pts0) {
+  const dr = monotonic((m.dr || []).map(p => [p[0], p[1], p[2], p[3], p[4], p[5], p[6]]));
+  const t0 = dr[0][0], t1 = dr[dr.length - 1][0];
+  const real = monotonic(pts0).filter(p => p[0] >= t0 - 5000 && p[0] <= t1 + 5000);
+  // largest and final divergence, where the real position is known (simulation)
+  let maxE = 0, endE = null;
+  dr.forEach(p => { if (p[3] != null && p[6] !== 1) { const e = distBrg(p[1], p[2], p[3], p[4]).nm; if (e > maxE) maxE = e; endE = e; } });
+  const desc = `Dead reckoning ${fmtDur(t1 - t0)}, ${dr.length} predicted points.` +
+    (endE != null ? ` Divergence from real position: max ${maxE.toFixed(2)} nm, at end ${endE.toFixed(2)} nm.` : '') +
+    (m.drNote ? ' ' + m.drNote : '');
+  const drRows = dr.map(p => `<trkpt lat="${p[1]}" lon="${p[2]}"><time>${iso(p[0])}</time>${p[6] === 1 ? '<name>GPS fix (jump back)</name>' : p[5] != null ? `<name>hdg ${p[5]}</name>` : ''}</trkpt>`);
+  const realRows = real.map(p => `<trkpt lat="${p[1]}" lon="${p[2]}">${p[3] != null ? `<ele>${p[3]}</ele>` : ''}<time>${iso(p[0])}</time></trkpt>`);
+  const first = dr[0], last = dr[dr.length - 1];
+  return gpxHead + `<metadata><name>${esc(m.name)} (DR)</name><desc>${esc(desc)}</desc><time>${iso(t0)}</time></metadata>\n` +
+    `<wpt lat="${first[1]}" lon="${first[2]}"><time>${iso(first[0])}</time><name>DR start</name></wpt>\n` +
+    `<wpt lat="${last[1]}" lon="${last[2]}"><time>${iso(last[0])}</time><name>DR end</name></wpt>\n` +
+    trkXml('DR predicted', desc, drRows) + '\n' + (realRows.length ? trkXml('GPS actual', 'Recorded GPS positions over the same period', realRows) + '\n' : '') + '</gpx>';
+}
+
+function drFilename(m) { return `${slug(m.name)}_DR_${(m.dr || []).length}pts.gpx`; }
 function gpxFilename(m) { return `${slug(m.name)}_${fmtDur(m.end - m.start)}_${Math.round(m.dist)}nm.gpx`; }
 
 async function deliver(blob, fname, mime, share) {
@@ -164,10 +198,15 @@ async function deliver(blob, fname, mime, share) {
   return true;
 }
 
-async function exportTrack(id, share) {
+async function exportTrack(id, share, dr) {
   try {
     const m = await getTrack(id), pts = await loadPts(id);
     if (!m || !pts.length) { $('trkInfo').textContent = 'Nothing to export for that track.'; return; }
+    if (dr) {
+      if (!m.dr || m.dr.length < 2) { $('trkInfo').textContent = 'No dead-reckoning points were recorded for that track.'; return; }
+      await deliver(new Blob([buildDrGPX(m, pts)], { type: 'application/gpx+xml' }), drFilename(m), 'application/gpx+xml', share);
+      return;
+    }
     await deliver(new Blob([buildGPX(m, pts)], { type: 'application/gpx+xml' }), gpxFilename(m), 'application/gpx+xml', share);
   } catch (e) { $('trkInfo').textContent = 'Export failed: ' + e.message; }
 }
@@ -200,9 +239,10 @@ async function renderTracks() {
     const live = m.id === REC.id;
     const det = `${fmtDur(m.end - m.start)} · ${m.dist.toFixed(1)} nm · ${m.n} points · ~${fmtBytes(m.n * 55)}` +
       (m.maxAlt != null ? ` · max ${Math.round(m.maxAlt * FT)} ft GPS` : '') +
-      (live ? ' · recording now' : '') + (m.interrupted ? ' · recovered after the app was closed' : '');
+      (live ? ' · recording now' : '') + (m.interrupted ? ' · recovered after the app was closed' : '') + (m.dr && m.dr.length > 1 ? ` · DR log ${m.dr.length} pts` : '');
     const btns = live ? '' : `<div class="tb">
       <button class="sec mini" data-act="save" data-id="${m.id}">Save GPX</button>
+      ${m.dr && m.dr.length > 1 ? `<button class="sec mini" data-act="drsave" data-id="${m.id}">Save DR GPX</button>` : ''}
       ${CAN_SHARE ? `<button class="sec mini" data-act="share" data-id="${m.id}">Share</button>` : ''}
       <button class="sec mini" data-act="rename" data-id="${m.id}">Rename</button>
       <button class="sec mini stop" data-act="del" data-id="${m.id}">Delete</button></div>`;
@@ -215,6 +255,7 @@ $('trkList').addEventListener('click', async e => {
   if (!b) return;
   const id = Number(b.dataset.id), act = b.dataset.act;
   if (act === 'save') exportTrack(id, false);
+  else if (act === 'drsave') exportTrack(id, CAN_SHARE, true);
   else if (act === 'share') exportTrack(id, true);
   else if (act === 'rename') {
     const m = await getTrack(id);

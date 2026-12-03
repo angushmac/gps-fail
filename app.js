@@ -24,7 +24,7 @@ function saveCfg() {
 // ---------- state ----------
 const S = {
   running: false, watchId: null, startedAt: 0, lastFixAt: 0, last: null,
-  samples: [], track: [], fixes: 0, errors: 0, lastErr: null,
+  samples: [], track: [], drTrack: [], drNotes: [], fixes: 0, errors: 0, lastErr: null,
   level: 0, lowerSince: 0, lastAlertAt: 0, override: null,
   acquiring: false, reasons: [], gap: 0, wake: null, lagBase: null, lastTs: 0, stale: 0, staleRun: 0, sim: false, truth: null
 };
@@ -151,7 +151,7 @@ function start() {
   requestWake();
   S.running = true;
   S.startedAt = Date.now();
-  S.lastFixAt = 0; S.last = null; S.samples = []; S.track = [];
+  S.lastFixAt = 0; S.last = null; S.samples = []; S.track = []; S.drTrack = []; S.drNotes = [];
   S.fixes = 0; S.errors = 0; S.lastErr = null; S.lagBase = null; S.lastTs = 0; S.stale = 0; S.staleRun = 0;
   S.level = 0; S.lowerSince = 0; S.lastAlertAt = 0; S.resumedAt = 0; S.hiddenAt = 0;
   if (typeof navReset === 'function') navReset();
@@ -176,7 +176,11 @@ function stop() {
 function onFix(p) {
   const now = Date.now(), c = p.coords;
   // test mode: pretend GPS has failed, but remember where we really are so dead reckoning can be checked
-  if (S.sim) { S.truth = { lat: c.latitude, lon: c.longitude, at: now }; return; }
+  if (S.sim) {
+    S.truth = { lat: c.latitude, lon: c.longitude, at: now };
+    addTrackPoint(p, now);           // the real position is still recorded, so the track has no gap
+    return;
+  }
   // Ignore repeated or stale positions that some phones keep re-delivering when the receiver has lost the signal.
   const ts = p.timestamp || now, lag = Math.max(0, now - ts);
   if (S.lagBase == null || lag < S.lagBase) S.lagBase = lag;
@@ -197,9 +201,18 @@ function onFix(p) {
   if (typeof navOnFix === 'function') navOnFix(p, now);
   if (typeof guideOnFix === 'function') guideOnFix(p, now);
   while (S.samples.length && now - S.samples[0].t > 600000) S.samples.shift();
-  S.track.push([p.timestamp || now, c.latitude, c.longitude, c.altitude, c.accuracy, c.speed]);
-  if (typeof tracksOnFix === 'function') tracksOnFix(S.track[S.track.length - 1]);
+  addTrackPoint(p, now);
   evaluate();
+}
+
+// One clock for the whole track: a point is recorded only if it is later than the previous one, so the saved
+// file is always in chronological order (some phones re-deliver an older cached position after a pause).
+function addTrackPoint(p, now) {
+  const c = p.coords, ts = p.timestamp || now, prev = S.track[S.track.length - 1];
+  if (prev && ts <= prev[0]) return false;
+  S.track.push([ts, c.latitude, c.longitude, c.altitude, c.accuracy, c.speed]);
+  if (typeof tracksOnFix === 'function') tracksOnFix(S.track[S.track.length - 1]);
+  return true;
 }
 
 function onErr(err) {
