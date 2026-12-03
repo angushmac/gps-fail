@@ -258,6 +258,7 @@ function renderDiv(now) {
 
 function renderWind(now) {
   const w = NAV.wind, chip = $('wChip');
+  $('windCard').classList.toggle('have', !!w);   // block turns blue once a wind has been calculated
   const spd = NAV.phase === 'climb' ? cfg.climbTas : NAV.phase === 'descent' ? cfg.descTas : cfg.cruiseTas;
   $('wPhase').textContent = `${NAV.phase}${NAV.override ? ' (set)' : ' (auto)'} · ${Math.round(spd)} kt IAS` + (NAV.vs != null ? ` · climb/descent rate ${Math.round(NAV.vs / 10) * 10} ft/min` : '');
   if (!w) {
@@ -488,9 +489,9 @@ function arrow(g, x1, y1, x2, y2, col, lw) {
 
 // Wind triangle: cruise airspeed along the current heading, plus the wind, giving the ground vector.
 function drawWindInset(g, x, y, bw, bh) {
-  g.strokeStyle = 'rgba(111,130,168,.55)'; g.lineWidth = 1; g.setLineDash([3, 3]);   // transparent: airfields behind it stay visible
-  g.strokeRect(x + .5, y + .5, bw - 1, bh - 1); g.setLineDash([]);
   const l = S.last, w = NAV.wind;
+  g.strokeStyle = w ? 'rgba(77,208,255,.9)' : 'rgba(111,130,168,.55)'; g.lineWidth = 1; g.setLineDash([3, 3]);   // blue once wind is known; transparent so airfields behind stay visible
+  g.strokeRect(x + .5, y + .5, bw - 1, bh - 1); g.setLineDash([]);
   const altFt = l && l.alt != null ? l.alt * FT : null;
   const tas = tasFor('cruise', altFt);
   const trk = l && l.hdg != null && !isNaN(l.hdg) && l.spd * KT > 20 ? l.hdg : null;
@@ -520,7 +521,7 @@ function drawWindInset(g, x, y, bw, bh) {
   }
   g.textAlign = 'left'; g.textBaseline = 'top';
   g.fillStyle = '#ffffff'; g.fillText(`AIR ${Math.round(tas)} kt TAS${hdg != null ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36);
-  g.fillStyle = '#8fd0ff'; g.fillText(w ? `WIND ${p3(w.from)}°/${Math.round(w.spd)} kt` : 'WIND not yet known', x + 5, y + bh - 24);
+  g.fillStyle = w ? '#8fd0ff' : '#ff4d4d'; g.fillText(w ? `WIND ${p3(w.from)}°/${Math.round(w.spd)} kt` : 'WIND not yet known', x + 5, y + bh - 24);
   g.fillStyle = '#7CFC9A'; g.fillText(gs != null && trk != null ? `GROUND ${Math.round(gs)} kt ${p3(trk)}°` : 'GROUND –', x + 5, y + bh - 12);
 }
 

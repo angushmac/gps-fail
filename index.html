@@ -100,6 +100,8 @@
   #chart{height:84px}
   .wgrid{display:grid;grid-template-columns:1.25fr 1fr;gap:10px;align-items:start}
   #wBig{font-size:25px}
+  #windCard.have{border-color:#4dd0ff;background:#0f2a44}
+  #windCard.have #wBig{color:#8fd0ff}
   .wgrid select{width:100%;margin-top:6px}
   .set2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
   .set2 label{font-size:12px;color:var(--dim);display:block}
@@ -170,7 +172,7 @@
 </head>
 <body>
 <header>
-  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.6d</small></h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.6e</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
@@ -188,7 +190,7 @@
   <div class="gg">
     <div class="m"><div class="l">Distance</div><div class="v"><span id="gDist">–</span> <small>nm</small></div></div>
     <div class="m"><div class="l">Time to go</div><div class="v"><span id="gTime">–</span></div><div class="note" id="gEta"></div></div>
-    <div class="m"><div class="l">Speed used</div><div class="v"><span id="gGs">–</span> <small>kt</small></div></div>
+    <div class="m"><div class="l">Speed used</div><div class="v"><span id="gGs">–</span> <small>kt</small></div><div class="note" id="gGsNote"></div></div>
     <div class="m"><div class="l">Position from</div><div class="v" style="font-size:20px" id="gSrc">–</div></div>
   </div>
   <select id="gMode" aria-label="Speed source" style="width:100%;margin:6px 0">
@@ -235,7 +237,7 @@
   <div id="divList"></div>
 </div>
 
-<div class="card">
+<div class="card" id="windCard">
   <div class="wh"><h2 style="margin:0">Wind estimate</h2><span class="wu">Updated <b id="wUpd">–</b> <span id="wChip" class="chip"></span></span></div>
   <div class="wgrid">
     <div id="wBig">–</div>
@@ -359,7 +361,7 @@
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </details>
 
-<p class="note">GPS FAIL v5.6d</p>
+<p class="note">GPS FAIL v5.6e</p>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
@@ -379,7 +381,7 @@
 <div id="lossWarn" role="alertdialog" aria-label="Possible GPS problem">
   <div class="lwh">Possible problem</div>
   <div class="lwt">Suggest using the aircraft's non-GPS navigation systems to continue the flight.</div>
-  <div class="lwn">Dismiss this to use low-quality (phone) hints if you wish.</div>
+  <div class="lwn">Dismiss this to see low-quality (phone) hints if you wish.</div>
   <button id="lwOk">Dismiss</button>
 </div>
 

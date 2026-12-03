@@ -94,12 +94,16 @@ function guideOnFix(p, now) {
 }
 
 // ---------- dead reckoning ----------
-// Reasonableness: cruise speed is only trusted for dead reckoning once the aircraft has actually been seen flying
-// (GPS ground speed of 40 kt or more this session), or the pilot has confirmed it. Until then the last measured speed is used.
-const FLYING_KT = 40;
-const flyingSeen = () => (S.maxGs || 0) >= FLYING_KT;
-const cruiseTrusted = () => cfg.drMode === 'cruise' && (flyingSeen() || GD.cruiseOk);
+// Reasonableness: the stored cruise speed is only used for dead reckoning if the ground speed measured at the moment GPS was
+// lost was at least CRUISE_FRAC of cruise TAS (so it was plausibly cruising, whatever the wind), or the pilot has confirmed it.
+// A fast moment earlier in the session no longer counts. Otherwise the last measured speed is used.
+const CRUISE_FRAC = 0.6;
+const MPH = 1.15078;
+const ktMph = x => `${Math.round(x)} kt (${Math.round(x * MPH)} mph)`;
+const cruiseTrusted = () => cfg.drMode === 'cruise' && !!GD.dr && (GD.cruiseOk || GD.dr.plaus);
 const drUsesMeasured = () => cfg.drMode === 'measured' || !cruiseTrusted();
+// true when guidance is working from measured speed (chosen, or forced during dead reckoning because cruise is not plausible)
+const speedMeasured = () => cfg.drMode === 'measured' || (!!GD.dr && !cruiseTrusted());
 
 function drVel(now) {
   const f = GD.frozen, ok = compassOk(now), w = NAV.wind, tas = tasNow();
@@ -140,9 +144,15 @@ function drActivate(now) {
   let hdg = trk;
   if (trk != null) { const st = steer(trk, tasNow(), w); if (st) hdg = st.hdg; }
   GD.frozen = { gs, trk, hdg };
-  GD.dr = { lat: a.lat, lon: a.lon, t0: a.at, tAt: a.at, dist: 0, v: null, noData: false, trail: [[a.lat, a.lon]] };
+  const tas = tasNow(), plaus = gs != null && gs >= CRUISE_FRAC * tas;
+  GD.dr = { lat: a.lat, lon: a.lon, t0: a.at, tAt: a.at, dist: 0, v: null, noData: false, trail: [[a.lat, a.lon]], plaus, gs0: gs };
   drStep(Math.min(3600, Math.max(0, (now - a.at) / 1000)), now);
-  log('Dead reckoning started');
+  const gsTxt = gs != null ? ktMph(gs) : 'unknown';
+  const basis = cfg.drMode === 'measured' ? `speed source set to last measured: using ${gsTxt}`
+    : plaus ? `ground speed at GPS loss ${gsTxt} is consistent with cruise: using stored cruise ${ktMph(tas)} TAS + wind`
+    : `ground speed at GPS loss ${gsTxt} is below ${ktMph(CRUISE_FRAC * tas)} (${Math.round(CRUISE_FRAC * 100)}% of cruise): using last measured speed, NOT cruise`;
+  log('Dead reckoning started: ' + basis);
+  S.drNotes.push('DR speed: ' + basis);
 }
 
 function drCurrent(now) {
@@ -157,7 +167,7 @@ function drEstimate() {
   let note = d.noData
     ? 'No heading data for dead reckoning: enable the compass, or fly on and use the last known position.'
     : `Dead reckoning for ${ageStr((now - d.t0) / 1000)}: ${d.v ? d.v.src : ''}. About ${d.dist.toFixed(1)} nm since the last good fix; position uncertain by roughly ±${(0.3 + 0.1 * d.dist).toFixed(1)} nm (rule of thumb only).`;
-  if (unconfirmed) note += ` No flying speed (${FLYING_KT} kt+) has been recorded this session, so the last measured speed is used, not your cruise speed. Confirm below if you really are flying at cruise speed.`;
+  if (unconfirmed) note += ` Ground speed when GPS was lost (${d.gs0 != null ? ktMph(d.gs0) : 'unknown'}) was below ${Math.round(CRUISE_FRAC * 100)}% of cruise, so the last measured speed is used, not your cruise speed. Confirm below if you really are flying at cruise speed.`;
   if (S.sim && S.truth) note += ` TEST: real GPS is ${distBrg(d.lat, d.lon, S.truth.lat, S.truth.lon).nm.toFixed(2)} nm from this estimate.`;
   return { lat: d.lat, lon: d.lon, note, t0: d.t0 };
 }
@@ -199,7 +209,7 @@ function guideTick() {
       const msg = j ? `Dead reckoning ended (GPS back): the estimate was ${j.nm.toFixed(2)} nm from the GPS fix after ${mins.toFixed(1)} min` : 'Dead reckoning ended (GPS back)';
       log(msg); S.drNotes.push(msg);
       if (L) S.drTrack.push([now, L.lat, L.lon, L.lat, L.lon, null, 1]);   // final point = the real fix: the "jump"
-      GD.dr = null;
+      GD.dr = null; GD.cruiseOk = false;
     }
     // learn how the phone compass relates to GPS while GPS is good
     if (S.running && compassOk(now)) {
@@ -257,8 +267,8 @@ function renderGuide(now) {
   card.style.display = 'block';
   $('gTitle').textContent = (t.id ? t.id + ' · ' : '') + t.n + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '') + (ff(t) ? ` · ${ff(t)} MHz` : '');
   $('gMode').value = cfg.drMode || 'cruise';
-  const measuredMode = cfg.drMode === 'measured';
   const l = S.last, dr = GD.dr, ok = compassOk(now);
+  const measuredMode = speedMeasured();
   const pos = dr ? { lat: dr.lat, lon: dr.lon } : (l ? { lat: l.lat, lon: l.lon } : null);
   const u = unitCh();
 
@@ -314,6 +324,7 @@ function renderGuide(now) {
     $('gEta').textContent = behind ? 'Airfield is behind you' : 'ETA ' + hhmm(new Date(now + mins * 60000));
   } else { $('gTime').textContent = '–'; $('gEta').textContent = behind ? 'Airfield is abeam' : ''; }
   $('gGs').textContent = gs != null ? Math.round(gs) : '–';
+  $('gGsNote').textContent = gs != null ? `${Math.round(gs * MPH)} mph · ${measuredMode ? (dr ? 'last measured GPS speed' : 'measured GPS speed') : 'stored cruise + wind'}` : '';
   $('gSrc').textContent = dr ? `DR ${ageStr((now - dr.t0) / 1000)}` : 'GPS';
 
   const notes = [];
