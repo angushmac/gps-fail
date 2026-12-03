@@ -114,6 +114,11 @@
   .dv{cursor:pointer}
   .gobtn{margin-top:6px;padding:13px;border-radius:12px;background:var(--bg);border:1px solid var(--line);text-align:center;font-weight:700;font-size:17px}
   .dv.sel .gobtn{background:#12506b;border-color:#4dd0ff}
+  #lossWarn{position:fixed;top:84px;left:50%;transform:translateX(-50%);width:calc(100% - 28px);max-width:600px;z-index:90;background:#2a0f0f;border:4px solid #e5484d;border-radius:14px;padding:16px 16px 14px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.8);display:none}
+  #lossWarn .lwh{font-size:26px;font-weight:800;color:#ff8a8a}
+  #lossWarn .lwt{font-size:21px;font-weight:700;margin:8px 0;line-height:1.3}
+  #lossWarn .lwn{font-size:15px;color:#d8b5b5;margin-bottom:12px}
+  #lossWarn button{width:100%;padding:14px;font-size:18px;background:#e5484d;color:#fff}
   #callOv{position:fixed;top:0;left:50%;transform:translateX(-50%);width:100%;max-width:640px;z-index:100;background:#10192b;border-bottom:3px solid var(--poor);padding:max(10px,env(safe-area-inset-top)) 12px 12px;max-height:82vh;overflow:auto;box-shadow:0 8px 28px rgba(0,0,0,.7);display:none}
   #callOv .ovh{display:grid;grid-template-columns:1.5fr 1.35fr .8fr;gap:6px;margin-bottom:6px;align-items:start}
   #callOv .ovh button{padding:11px 12px;color:#fff;border:3px solid transparent;opacity:.7;font-size:16px}
@@ -165,7 +170,7 @@
 </head>
 <body>
 <header>
-  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.6b</small></h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.6d</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
@@ -201,6 +206,7 @@
 <div class="card" id="dr" style="grid-column:1/-1;margin:0"><h2 id="drH">Estimated position (dead reckoning)</h2>
   <div class="pos" id="drPos">–</div>
   <div class="note" id="drNote"></div>
+  <button id="drConfirm" class="sec" style="display:none;width:100%;margin-top:8px"></button>
 </div>
   <div class="m rt"><div class="l">Ground speed</div><div class="v"><span id="vSpd">–</span> <small>kt</small></div></div>
   <div class="m rt"><div class="l">Track</div><div class="v"><span id="vHdg">–</span> <small>°T</small></div></div>
@@ -353,7 +359,7 @@
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </details>
 
-<p class="note">GPS FAIL v5.6b</p>
+<p class="note">GPS FAIL v5.6d</p>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
@@ -369,6 +375,13 @@
   and its error grows with time. Check each airfield's status, runway, PPR and frequency against current
   information before use.
 </p>
+
+<div id="lossWarn" role="alertdialog" aria-label="Possible GPS problem">
+  <div class="lwh">Possible problem</div>
+  <div class="lwt">Suggest using the aircraft's non-GPS navigation systems to continue the flight.</div>
+  <div class="lwn">Dismiss this to use low-quality (phone) hints if you wish.</div>
+  <button id="lwOk">Dismiss</button>
+</div>
 
 <div id="callOv" role="dialog" aria-label="Radio call read-out">
   <div class="ovh">

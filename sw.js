@@ -1,6 +1,6 @@
 // Cache-first service worker so the app loads with no connection after the first visit.
 // Bump CACHE when you change any file so installed copies update.
-const CACHE = 'gpswatch-v56b';
+const CACHE = 'gpswatch-v56d';
 const ASSETS = ['./', './index.html', './app.js', './nav.js', './guide.js', './call.js', './tracks.js', './manifest.json', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {

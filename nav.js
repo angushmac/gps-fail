@@ -9,6 +9,7 @@ try { FREQS = JSON.parse(localStorage.getItem(FREQS_KEY) || '{}') || {}; } catch
 const saveFreqs = () => { try { localStorage.setItem(FREQS_KEY, JSON.stringify(FREQS)); return true; } catch (e) { return false; } };
 // radio frequency for an airfield: its own entry, else from an imported frequencies file
 const ff = f => (f && (f.fr || FREQS[String(f.id || '').toUpperCase()] || FREQS[String(f.ix || '').toUpperCase()])) || '';
+const WIND_MAX_KT = 40;             // nobody flies a microlight in more than this: a larger estimate is treated as an error
 const WIND_MIN_KT = 43.5;           // below about 50 mph ground speed: not flying, so no wind estimate
 const MAP_STEPS = [2, 5, 10, 25, 50, 100, 150];
 const WIND_BAND_M = 244;            // only use samples within ~800 ft of current altitude
@@ -41,8 +42,10 @@ function distBrg(lat1, lon1, lat2, lon2) {
 
 // Wind triangle. w = {e,n} = velocity of the air mass over the ground (kt, towards).
 // Returns heading to steer and resulting ground speed for a desired true track.
-function steer(trackDeg, tas, w) {
+function steer(trackDeg, tas, w0) {
+  let w = w0;
   const b = rad(trackDeg), ue = Math.sin(b), un = Math.cos(b);
+  if (w && Math.hypot(w.e, w.n) > WIND_MAX_KT) w = null;   // never steer on an implausible wind
   const we = w ? w.e : 0, wn = w ? w.n : 0;
   const uw = ue * we + un * wn;
   const disc = uw * uw - (we * we + wn * wn) + tas * tas;
@@ -136,6 +139,10 @@ function calcWind(now) {
   const spd = Math.hypot(w[0], w[1]);
   if (rms > 10) { conf = 'Low'; note = 'Poor fit: check your TAS settings.'; }
   else if (spd > 60) { conf = 'Low'; note = 'Implausibly strong: check your TAS settings.'; }
+  if (spd > WIND_MAX_KT) {      // reasonableness: reject, keep the previous estimate (if any)
+    NAV.windRej = { spd, at: now };
+    return;
+  }
   const alts = use.filter(u => u.alt != null).map(u => u.alt);
   // damping: move only part of the way towards the new estimate (less if the estimate is weak)
   const old = NAV.wind;
@@ -189,6 +196,7 @@ function renderDiv(now) {
   const auto = S.running && S.level >= 2 && !NAV.closed;
   if (!(auto || NAV.showDiv)) { card.style.display = 'none'; NAV.wasOpen = false; return; }
   if (!NAV.wasOpen) {            // the map has just appeared: start at 5 nm and bring it up under the status bar
+    if (auto) showLossWarn();
     NAV.wasOpen = true; if (!NAV.keepRange) { cfg.mapRange = '5'; saveCfg(); } NAV.keepRange = false;
     card.style.display = 'block';
     setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
@@ -256,7 +264,8 @@ function renderWind(now) {
     $('wBig').textContent = '–';
     chip.textContent = ''; chip.className = 'chip';
     $('wUpd').textContent = '–'; $('wAlt').textContent = '–'; $('wTol').textContent = '–';
-    $('wDet').textContent = S.running
+    const rj = NAV.windRej && now - NAV.windRej.at < 90000 ? NAV.windRej : null;
+    $('wDet').textContent = rj ? `Estimate of ${Math.round(rj.spd)} kt rejected: over ${WIND_MAX_KT} kt is not credible for a microlight. Check your speeds.` : S.running
       ? (S.last && S.last.spd != null && S.last.spd * KT < WIND_MIN_KT && S.level < 2
           ? 'No wind below 50 mph ground speed'
           : 'Computing; allow 1+ min at 50+ kt')
@@ -580,7 +589,7 @@ function drawDivMap(ref, rows, now) {
     g.setLineDash([]); g.lineCap = 'butt';
     g.strokeStyle = '#ff8a3d'; g.lineWidth = 2; g.beginPath(); g.arc(lx, ly, 4, 0, 2 * Math.PI); g.stroke();
     g.fillStyle = '#ff8a3d'; g.font = '11px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
-    g.fillText('last fix · dotted = your DR path', lx + 8, ly);
+    g.fillText('last fix', lx + 8, ly);
   }
 
   // wind triangle inset (bottom right): air vector + wind = ground vector
@@ -674,6 +683,10 @@ $('fResults').addEventListener('click', e => {
     $('fName').scrollIntoView({ block: 'center' });
   }
 });
+// shown once each time the map comes out by itself because the GPS has failed (real or simulated)
+function showLossWarn() { $('lossWarn').style.display = 'block'; }
+$('lwOk').addEventListener('click', () => { $('lossWarn').style.display = 'none'; });
+
 function zoomMap(dir) {
   let cur = parseFloat(cfg.mapRange);
   if (isNaN(cur)) cur = MAP_STEPS.reduce((b, s) => Math.abs(s - NAV.lastR) < Math.abs(b - NAV.lastR) ? s : b, 25);

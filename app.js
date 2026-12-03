@@ -151,7 +151,7 @@ function start() {
   requestWake();
   S.running = true;
   S.startedAt = Date.now();
-  S.lastFixAt = 0; S.last = null; S.samples = []; S.track = []; S.drTrack = []; S.drNotes = [];
+  S.lastFixAt = 0; S.last = null; S.samples = []; S.track = []; S.maxGs = 0; S.drTrack = []; S.drNotes = [];
   S.fixes = 0; S.errors = 0; S.lastErr = null; S.lagBase = null; S.lastTs = 0; S.stale = 0; S.staleRun = 0;
   S.level = 0; S.lowerSince = 0; S.lastAlertAt = 0; S.resumedAt = 0; S.hiddenAt = 0;
   if (typeof navReset === 'function') navReset();
@@ -192,6 +192,7 @@ function onFix(p) {
     S.lagBase = lag;
   }
   S.staleRun = 0; S.lastTs = ts;
+  if (c.speed != null && c.speed * KT > (S.maxGs || 0)) S.maxGs = c.speed * KT;   // fastest ground speed seen this session
   S.lastFixAt = now; S.fixes++; S.lastErr = null;
   S.last = {
     lat: c.latitude, lon: c.longitude, acc: c.accuracy, alt: c.altitude,

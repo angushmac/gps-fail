@@ -239,7 +239,7 @@ async function renderTracks() {
     const live = m.id === REC.id;
     const det = `${fmtDur(m.end - m.start)} · ${m.dist.toFixed(1)} nm · ${m.n} points · ~${fmtBytes(m.n * 55)}` +
       (m.maxAlt != null ? ` · max ${Math.round(m.maxAlt * FT)} ft GPS` : '') +
-      (live ? ' · recording now' : '') + (m.interrupted ? ' · recovered after the app was closed' : '') + (m.dr && m.dr.length > 1 ? ` · DR log ${m.dr.length} pts` : '');
+      (live ? ' · recording now' : '') + (m.interrupted ? ' · recovered after the app was closed' : '') + (m.dr && m.dr.length > 1 ? ` · DR log ${m.dr.length} pts` : ' · no DR log (dead reckoning did not run)');
     const btns = live ? '' : `<div class="tb">
       <button class="sec mini" data-act="save" data-id="${m.id}">Save GPX</button>
       ${m.dr && m.dr.length > 1 ? `<button class="sec mini" data-act="drsave" data-id="${m.id}">Save DR GPX</button>` : ''}

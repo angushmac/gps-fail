@@ -6,7 +6,7 @@ const GD = {
   target: null, attached: false,
   comp: { h: null, at: 0, acc: null, flat: true, sx: 0, sy: 0 },
   cOffH: 0, cOffT: 0, offN: 0,        // compass offsets learned from GPS while it is good (heading / track)
-  hist: [], good: null, dr: null, frozen: null, lastRender: 0
+  hist: [], good: null, dr: null, frozen: null, lastRender: 0, cruiseOk: false
 };
 try {
   const t = JSON.parse(localStorage.getItem('gpswatch.target') || 'null');
@@ -79,9 +79,9 @@ function measured(t) {
 
 function guideReset() {
   GD.hist = []; GD.good = null; GD.dr = null; GD.frozen = null;
-  GD.cOffH = 0; GD.cOffT = 0; GD.offN = 0;
+  GD.cOffH = 0; GD.cOffT = 0; GD.offN = 0; GD.cruiseOk = false;
   S.sim = false; S.truth = null;
-  const b = $('btnSim'); if (b) { b.textContent = 'Simulate GPS loss (test)'; b.classList.remove('stop'); }
+  const b = $('btnSim'); if (b) { b.textContent = 'Simulate GPS loss'; b.classList.remove('stop'); }
 }
 
 function guideOnFix(p, now) {
@@ -94,9 +94,16 @@ function guideOnFix(p, now) {
 }
 
 // ---------- dead reckoning ----------
+// Reasonableness: cruise speed is only trusted for dead reckoning once the aircraft has actually been seen flying
+// (GPS ground speed of 40 kt or more this session), or the pilot has confirmed it. Until then the last measured speed is used.
+const FLYING_KT = 40;
+const flyingSeen = () => (S.maxGs || 0) >= FLYING_KT;
+const cruiseTrusted = () => cfg.drMode === 'cruise' && (flyingSeen() || GD.cruiseOk);
+const drUsesMeasured = () => cfg.drMode === 'measured' || !cruiseTrusted();
+
 function drVel(now) {
   const f = GD.frozen, ok = compassOk(now), w = NAV.wind, tas = tasNow();
-  if (cfg.drMode === 'measured') {
+  if (drUsesMeasured()) {
     if (!f || f.gs == null) return null;
     let trk, src;
     if (ok) { trk = w360(toTrue(GD.comp.h) + GD.cOffT); src = 'compass + last measured speed'; }
@@ -146,22 +153,33 @@ function drCurrent(now) {
 function drEstimate() {
   const d = GD.dr, now = Date.now();
   if (!d) return null;
+  const unconfirmed = cfg.drMode === 'cruise' && !cruiseTrusted();
   let note = d.noData
     ? 'No heading data for dead reckoning: enable the compass, or fly on and use the last known position.'
     : `Dead reckoning for ${ageStr((now - d.t0) / 1000)}: ${d.v ? d.v.src : ''}. About ${d.dist.toFixed(1)} nm since the last good fix; position uncertain by roughly ±${(0.3 + 0.1 * d.dist).toFixed(1)} nm (rule of thumb only).`;
+  if (unconfirmed) note += ` No flying speed (${FLYING_KT} kt+) has been recorded this session, so the last measured speed is used, not your cruise speed. Confirm below if you really are flying at cruise speed.`;
   if (S.sim && S.truth) note += ` TEST: real GPS is ${distBrg(d.lat, d.lon, S.truth.lat, S.truth.lon).nm.toFixed(2)} nm from this estimate.`;
   return { lat: d.lat, lon: d.lon, note, t0: d.t0 };
 }
 
 // after the phone was away (call, other app, screen off): carry the dead-reckoned position forward at the last velocity
+// the DR-speed confirmation button (shown only when cruise speed is selected but no flying speed has been seen)
+function drConfirmUi() {
+  const b = $('drConfirm'); if (!b) return;
+  const need = !!GD.dr && cfg.drMode === 'cruise' && !cruiseTrusted();
+  b.style.display = need ? '' : 'none';
+  if (need) b.textContent = `Confirm: use cruise speed ${Math.round(tasNow())} kt TAS for dead reckoning`;
+}
+$('drConfirm').addEventListener('click', () => { GD.cruiseOk = true; log('Cruise speed confirmed for dead reckoning'); drConfirmUi(); });
+
 function guideResume(sec) { if (GD.dr && sec > 2) drStep(Math.min(3600, sec), Date.now()); }
 
 // ---------- 1 Hz tick ----------
 // one predicted point per second while dead reckoning is running (with the real position too, in a simulation)
 function drLog(now) {
-  const d = GD.dr; if (!d || d.noData || !S.running) return;
+  const d = GD.dr; if (!d || !S.running) return;
   const last = S.drTrack[S.drTrack.length - 1];
-  if (last && now - last[0] < 1000) return;
+  if (last && now - last[0] < 1000) return;      // (a point is kept even when there is no heading data: the position just holds)
   const hdg = d.v && d.v.hdg != null ? d.v.hdg : null;
   S.drTrack.push([now, d.lat, d.lon, S.sim && S.truth ? S.truth.lat : null, S.sim && S.truth ? S.truth.lon : null, hdg, 0]);
 }
@@ -198,6 +216,7 @@ function guideTick() {
       }
     }
   }
+  drConfirmUi();
   renderGuide(now);
 }
 
