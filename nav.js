@@ -62,6 +62,16 @@ function tasFor(phase, altFt) {
   return v;
 }
 
+// The speed the whole app is using right now, so the map, airfield list and guidance agree:
+// the pilot's own setting, else measured ground speed (when that mode is active), else stored cruise.
+function speedBasis(altFt) {
+  if (typeof GD !== 'undefined') {
+    if (GD.userTas != null) return { tas: GD.userTas, src: 'set' };
+    if (speedMeasured()) { const g = measuredGsNow(Date.now()); if (g != null && g > 0.5) return { tas: g, src: 'measured' }; }
+  }
+  return { tas: tasFor('cruise', altFt), src: 'cruise' };
+}
+
 // ---------- per-fix hook ----------
 function navReset() {
   NAV.vel = []; NAV.alt = []; NAV.vs = null; NAV.wind = null; NAV.windN = 0; NAV.lastCalc = 0;
@@ -219,8 +229,8 @@ function renderDiv(now) {
   const rows = nearestFields(ref, cfg.divRadius, Math.min(10, Math.max(1, Math.round(cfg.divCount) || 5)));
   if (!rows.length) { setNote(`<div class="note">No airfields within ${cfg.divRadius} nm.</div>`); return; }
   const altFt = S.last && S.last.alt != null ? S.last.alt * FT : null;
-  const tas = tasFor('cruise', altFt);
-  const w = NAV.wind;
+  const sb = speedBasis(altFt), tas = sb.tas;
+  const w = sb.src === 'measured' ? null : NAV.wind;   // measured ground speed already includes the wind
   const mv = cfg.magVar != null && !isNaN(cfg.magVar) ? cfg.magVar : null;
   const tg = typeof GD !== 'undefined' ? GD.target : null;
   // rebuild the rows only when the set of airfields changes, so the Go to buttons stay put and taps are not lost
@@ -251,8 +261,9 @@ function renderDiv(now) {
     put(el, '.gobtn', sel ? 'Going here: tap to keep' : 'Go to ' + (r.f.id || r.f.n));
   });
   list.querySelector('[data-foot]').textContent = w
-      ? `Wind used: ${p3(w.from)}° / ${Math.round(w.spd)} kt (${w.conf}${S.level >= 2 ? ', frozen, ' + ageStr((now - w.at) / 1000) + ' old' : ''}) · TAS ${Math.round(tas)} kt`
-      : `No wind estimate: calm assumed · TAS ${Math.round(tas)} kt`;
+      ? `Wind used: ${p3(w.from)}° / ${Math.round(w.spd)} kt (${w.conf}${S.level >= 2 ? ', frozen, ' + ageStr((now - w.at) / 1000) + ' old' : ''}) · ${sb.src === 'set' ? 'set TAS' : 'TAS'} ${Math.round(tas)} kt`
+      : sb.src === 'measured' ? `Speed used: ${Math.round(tas)} kt (${Math.round(tas * 1.15078)} mph) measured ground speed; wind not used`
+      : `No wind estimate: calm assumed · ${sb.src === 'set' ? 'set TAS' : 'TAS'} ${Math.round(tas)} kt`;
   drawDivMap(ref, rows, now);
 }
 
@@ -489,14 +500,15 @@ function arrow(g, x1, y1, x2, y2, col, lw) {
 
 // Wind triangle: cruise airspeed along the current heading, plus the wind, giving the ground vector.
 function drawWindInset(g, x, y, bw, bh) {
-  const l = S.last, w = NAV.wind;
-  g.strokeStyle = w ? 'rgba(77,208,255,.9)' : 'rgba(111,130,168,.55)'; g.lineWidth = 1; g.setLineDash([3, 3]);   // blue once wind is known; transparent so airfields behind stay visible
+  const l = S.last, altFt0 = l && l.alt != null ? l.alt * FT : null, sb = speedBasis(altFt0), w = sb.src === 'measured' ? null : NAV.wind;
+  g.strokeStyle = NAV.wind ? 'rgba(77,208,255,.9)' : 'rgba(111,130,168,.55)'; g.lineWidth = 1; g.setLineDash([3, 3]);   // blue once wind is known; transparent so airfields behind stay visible
   g.strokeRect(x + .5, y + .5, bw - 1, bh - 1); g.setLineDash([]);
   const altFt = l && l.alt != null ? l.alt * FT : null;
-  const tas = tasFor('cruise', altFt);
-  const trk = l && l.hdg != null && !isNaN(l.hdg) && l.spd * KT > 20 ? l.hdg : null;
+  const tas = sb.tas;
+  const dv = typeof GD !== 'undefined' && GD.dr ? GD.dr.v : null;   // while dead reckoning, the track being flown
+  const trk = dv && dv.trk != null ? dv.trk : (l && l.hdg != null && !isNaN(l.hdg) && l.spd * KT > 20 ? l.hdg : null);
   g.font = '10px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
-  g.fillStyle = '#6f82a8'; g.fillText('WIND vs CRUISE', x + 5, y + 4);
+  g.fillStyle = '#6f82a8'; g.fillText(sb.src === 'measured' ? 'MEASURED SPEED' : sb.src === 'set' ? 'WIND vs SET SPEED' : 'WIND vs CRUISE', x + 5, y + 4);
   let hdg = trk, gs = null;
   if (trk != null) {
     const st = w ? steer(trk, tas, w) : null;
@@ -520,8 +532,8 @@ function drawWindInset(g, x, y, bw, bh) {
     if (w) arrow(g, a[0], a[1], q[0], q[1], '#8fd0ff', 2);  // wind
   }
   g.textAlign = 'left'; g.textBaseline = 'top';
-  g.fillStyle = '#ffffff'; g.fillText(`AIR ${Math.round(tas)} kt TAS${hdg != null ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36);
-  g.fillStyle = w ? '#8fd0ff' : '#ff4d4d'; g.fillText(w ? `WIND ${p3(w.from)}°/${Math.round(w.spd)} kt` : 'WIND not yet known', x + 5, y + bh - 24);
+  g.fillStyle = '#ffffff'; g.fillText(`${sb.src === 'measured' ? 'SPEED' : 'AIR'} ${Math.round(tas)} kt${sb.src === 'measured' ? '' : ' TAS'}${hdg != null ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36);
+  g.fillStyle = w ? '#8fd0ff' : NAV.wind ? '#8fa0c0' : '#ff4d4d'; g.fillText(w ? `WIND ${p3(w.from)}°/${Math.round(w.spd)} kt` : NAV.wind ? 'WIND not used (measured)' : 'WIND not yet known', x + 5, y + bh - 24);
   g.fillStyle = '#7CFC9A'; g.fillText(gs != null && trk != null ? `GROUND ${Math.round(gs)} kt ${p3(trk)}°` : 'GROUND –', x + 5, y + bh - 12);
 }
 

@@ -6,7 +6,8 @@ const GD = {
   target: null, attached: false,
   comp: { h: null, at: 0, acc: null, flat: true, sx: 0, sy: 0 },
   cOffH: 0, cOffT: 0, offN: 0,        // compass offsets learned from GPS while it is good (heading / track)
-  hist: [], good: null, dr: null, frozen: null, lastRender: 0, cruiseOk: false
+  hist: [], good: null, dr: null, frozen: null, lastRender: 0, cruiseOk: false,
+  userTas: null                        // speed (kt, airspeed) set by the pilot; null = automatic
 };
 try {
   const t = JSON.parse(localStorage.getItem('gpswatch.target') || 'null');
@@ -21,8 +22,10 @@ const toMagIf = tr => hasVar() ? w360(tr - cfg.magVar) : tr;     // display unit
 const unitCh = () => hasVar() ? 'M' : 'T';
 const hhmm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
 const fmtMin = m => m < 1 ? '<1 min' : m < 60 ? Math.round(m) + ' min' : Math.floor(m / 60) + 'h' + pad(Math.round(m % 60));
-const tasNow = () => tasFor('cruise', (GD.good && GD.good.alt != null ? GD.good.alt : (S.last && S.last.alt)) != null
+const cruiseTasNow = () => tasFor('cruise', (GD.good && GD.good.alt != null ? GD.good.alt : (S.last && S.last.alt)) != null
   ? (GD.good && GD.good.alt != null ? GD.good.alt : S.last.alt) * FT : null);
+// the airspeed in use: the pilot's own setting if there is one, otherwise stored cruise
+const tasNow = () => GD.userTas != null ? GD.userTas : cruiseTasNow();
 
 // ---------- target ----------
 function saveTarget() { try { localStorage.setItem('gpswatch.target', JSON.stringify(GD.target)); } catch (e) {} }
@@ -79,7 +82,7 @@ function measured(t) {
 
 function guideReset() {
   GD.hist = []; GD.good = null; GD.dr = null; GD.frozen = null;
-  GD.cOffH = 0; GD.cOffT = 0; GD.offN = 0; GD.cruiseOk = false;
+  GD.cOffH = 0; GD.cOffT = 0; GD.offN = 0; GD.cruiseOk = false; GD.userTas = null;
   S.sim = false; S.truth = null;
   const b = $('btnSim'); if (b) { b.textContent = 'Simulate GPS loss'; b.classList.remove('stop'); }
 }
@@ -100,10 +103,19 @@ function guideOnFix(p, now) {
 const CRUISE_FRAC = 0.6;
 const MPH = 1.15078;
 const ktMph = x => `${Math.round(x)} kt (${Math.round(x * MPH)} mph)`;
+const userSpd = () => GD.userTas != null;
 const cruiseTrusted = () => cfg.drMode === 'cruise' && !!GD.dr && (GD.cruiseOk || GD.dr.plaus);
-const drUsesMeasured = () => cfg.drMode === 'measured' || !cruiseTrusted();
-// true when guidance is working from measured speed (chosen, or forced during dead reckoning because cruise is not plausible)
-const speedMeasured = () => cfg.drMode === 'measured' || (!!GD.dr && !cruiseTrusted());
+const drUsesMeasured = () => !userSpd() && (cfg.drMode === 'measured' || !cruiseTrusted());
+// true when guidance is working from measured speed (chosen, or forced during dead reckoning because cruise is not plausible).
+// A speed set by the pilot overrides both.
+const speedMeasured = () => !userSpd() && (cfg.drMode === 'measured' || (!!GD.dr && !cruiseTrusted()));
+// ground speed currently measured (or frozen at GPS loss while dead reckoning)
+function measuredGsNow(now) {
+  const dr = GD.dr;
+  if (dr) return dr.v ? dr.v.gs : (GD.frozen && GD.frozen.gs != null ? GD.frozen.gs : null);
+  const m = measured(now);
+  return m ? m.gs : (S.last && S.last.spd != null ? S.last.spd * KT : null);
+}
 
 function drVel(now) {
   const f = GD.frozen, ok = compassOk(now), w = NAV.wind, tas = tasNow();
@@ -117,11 +129,12 @@ function drVel(now) {
   }
   let hdg, src;
   if (ok) { hdg = w360(toTrue(GD.comp.h) + GD.cOffH); src = 'compass'; }
+  else if (f && f.trk != null) { const st = steer(f.trk, tas, w); hdg = st ? st.hdg : f.trk; src = 'last heading'; }
   else if (f && f.hdg != null) { hdg = f.hdg; src = 'last heading'; }
   else return null;
   const e = tas * Math.sin(rad(hdg)) + (w ? w.e : 0), n = tas * Math.cos(rad(hdg)) + (w ? w.n : 0);
   return { e, n, gs: Math.hypot(e, n), trk: w360(deg(Math.atan2(e, n))), hdg,
-    src: `${src} + cruise ${Math.round(tas)} kt TAS + ${w ? 'wind ' + p3(w.from) + '/' + Math.round(w.spd) : 'no wind estimate (assumed calm)'}` };
+    src: `${src} + ${userSpd() ? 'your set speed' : 'cruise'} ${Math.round(tas)} kt TAS + ${w ? 'wind ' + p3(w.from) + '/' + Math.round(w.spd) : 'no wind estimate (assumed calm)'}` };
 }
 
 function drStep(dt, now) {
@@ -144,11 +157,11 @@ function drActivate(now) {
   let hdg = trk;
   if (trk != null) { const st = steer(trk, tasNow(), w); if (st) hdg = st.hdg; }
   GD.frozen = { gs, trk, hdg };
-  const tas = tasNow(), plaus = gs != null && gs >= CRUISE_FRAC * tas;
+  const tas = cruiseTasNow(), plaus = gs != null && gs >= CRUISE_FRAC * tas;
   GD.dr = { lat: a.lat, lon: a.lon, t0: a.at, tAt: a.at, dist: 0, v: null, noData: false, trail: [[a.lat, a.lon]], plaus, gs0: gs };
   drStep(Math.min(3600, Math.max(0, (now - a.at) / 1000)), now);
   const gsTxt = gs != null ? ktMph(gs) : 'unknown';
-  const basis = cfg.drMode === 'measured' ? `speed source set to last measured: using ${gsTxt}`
+  const basis = userSpd() ? `speed set by pilot: ${ktMph(GD.userTas)} TAS` : cfg.drMode === 'measured' ? `speed source set to last measured: using ${gsTxt}`
     : plaus ? `ground speed at GPS loss ${gsTxt} is consistent with cruise: using stored cruise ${ktMph(tas)} TAS + wind`
     : `ground speed at GPS loss ${gsTxt} is below ${ktMph(CRUISE_FRAC * tas)} (${Math.round(CRUISE_FRAC * 100)}% of cruise): using last measured speed, NOT cruise`;
   log('Dead reckoning started: ' + basis);
@@ -163,7 +176,7 @@ function drCurrent(now) {
 function drEstimate() {
   const d = GD.dr, now = Date.now();
   if (!d) return null;
-  const unconfirmed = cfg.drMode === 'cruise' && !cruiseTrusted();
+  const unconfirmed = cfg.drMode === 'cruise' && !cruiseTrusted() && !userSpd();
   let note = d.noData
     ? 'No heading data for dead reckoning: enable the compass, or fly on and use the last known position.'
     : `Dead reckoning for ${ageStr((now - d.t0) / 1000)}: ${d.v ? d.v.src : ''}. About ${d.dist.toFixed(1)} nm since the last good fix; position uncertain by roughly ±${(0.3 + 0.1 * d.dist).toFixed(1)} nm (rule of thumb only).`;
@@ -176,9 +189,9 @@ function drEstimate() {
 // the DR-speed confirmation button (shown only when cruise speed is selected but no flying speed has been seen)
 function drConfirmUi() {
   const b = $('drConfirm'); if (!b) return;
-  const need = !!GD.dr && cfg.drMode === 'cruise' && !cruiseTrusted();
+  const need = !!GD.dr && cfg.drMode === 'cruise' && !cruiseTrusted() && !userSpd();
   b.style.display = need ? '' : 'none';
-  if (need) b.textContent = `Confirm: use cruise speed ${Math.round(tasNow())} kt TAS for dead reckoning`;
+  if (need) b.textContent = `Confirm: use cruise speed ${Math.round(cruiseTasNow())} kt TAS for dead reckoning`;
 }
 $('drConfirm').addEventListener('click', () => { GD.cruiseOk = true; log('Cruise speed confirmed for dead reckoning'); drConfirmUi(); });
 
@@ -229,6 +242,33 @@ function guideTick() {
   drConfirmUi();
   renderGuide(now);
 }
+
+// ---------- pilot-set speed ----------
+const spdUnit = () => $('gSpdUnit').value === 'mph' ? 'mph' : 'kt';
+const fromKt = k => spdUnit() === 'mph' ? k * MPH : k;
+const toKtU = v => spdUnit() === 'mph' ? v / MPH : v;
+function setUserSpd(kt) {
+  GD.userTas = kt == null || !isFinite(kt) ? null : Math.min(250, Math.max(5, kt));
+  log(GD.userTas == null ? 'Speed back to automatic' : 'Speed set by pilot: ' + ktMph(GD.userTas));
+  if (S.drNotes) S.drNotes.push(GD.userTas == null ? 'Speed back to automatic' : 'Speed set by pilot: ' + ktMph(GD.userTas));
+  renderGuide(Date.now()); navRender();
+}
+function spdUi(gs) {
+  const inp = $('gSpdIn'); if (!inp) return;
+  $('gSpdAuto').style.opacity = userSpd() ? '1' : '.5';
+  if (document.activeElement !== inp) inp.value = userSpd() ? String(Math.round(fromKt(GD.userTas))) : '';
+  inp.placeholder = gs != null ? 'auto ' + Math.round(fromKt(gs)) : 'auto';
+}
+function spdStep(dir) {
+  const base = userSpd() ? GD.userTas : (parseFloat($('gSpdIn').placeholder.replace(/\D+/g, '')) ? toKtU(parseFloat($('gSpdIn').placeholder.replace(/\D+/g, ''))) : cruiseTasNow());
+  setUserSpd(toKtU(Math.round(fromKt(base) / 5) * 5 + dir * 5));
+}
+$('gSpdUp').addEventListener('click', () => spdStep(1));
+$('gSpdDn').addEventListener('click', () => spdStep(-1));
+$('gSpdAuto').addEventListener('click', () => setUserSpd(null));
+$('gSpdIn').addEventListener('change', e => { const v = parseFloat(e.target.value); setUserSpd(isFinite(v) && v > 0 ? toKtU(v) : null); });
+$('gSpdUnit').addEventListener('change', () => { try { localStorage.setItem('gpswatch.spdUnit', $('gSpdUnit').value); } catch (e) {} renderGuide(Date.now()); });
+try { const u = localStorage.getItem('gpswatch.spdUnit'); if (u === 'mph' || u === 'kt') $('gSpdUnit').value = u; } catch (e) {}
 
 // ---------- guidance display ----------
 function drawDial(cur, desired) {
@@ -324,7 +364,8 @@ function renderGuide(now) {
     $('gEta').textContent = behind ? 'Airfield is behind you' : 'ETA ' + hhmm(new Date(now + mins * 60000));
   } else { $('gTime').textContent = '–'; $('gEta').textContent = behind ? 'Airfield is abeam' : ''; }
   $('gGs').textContent = gs != null ? Math.round(gs) : '–';
-  $('gGsNote').textContent = gs != null ? `${Math.round(gs * MPH)} mph · ${measuredMode ? (dr ? 'last measured GPS speed' : 'measured GPS speed') : 'stored cruise + wind'}` : '';
+  $('gGsNote').textContent = gs != null ? `${Math.round(gs * MPH)} mph · ${userSpd() ? 'set by you' + (w ? ' (airspeed + wind)' : '') : measuredMode ? (dr ? 'last measured GPS speed' : 'measured GPS speed') : 'stored cruise + wind'}` : '';
+  spdUi(gs);
   $('gSrc').textContent = dr ? `DR ${ageStr((now - dr.t0) / 1000)}` : 'GPS';
 
   const notes = [];

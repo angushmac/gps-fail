@@ -100,6 +100,9 @@
   #chart{height:84px}
   .wgrid{display:grid;grid-template-columns:1.25fr 1fr;gap:10px;align-items:start}
   #wBig{font-size:25px}
+  #gSpdRow{display:grid;grid-template-columns:52px 1fr 64px 52px 62px;gap:6px;align-items:center;margin:8px 0 4px}
+  #gSpdRow button{padding:10px 0;font-size:15px;margin:0}
+  #gSpdRow input,#gSpdRow select{width:100%;padding:9px 6px;font-size:18px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font-family:inherit;text-align:center}
   #windCard.have{border-color:#4dd0ff;background:#0f2a44}
   #windCard.have #wBig{color:#8fd0ff}
   .wgrid select{width:100%;margin-top:6px}
@@ -172,7 +175,7 @@
 </head>
 <body>
 <header>
-  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.6e</small></h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.6f</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
@@ -193,13 +196,21 @@
     <div class="m"><div class="l">Speed used</div><div class="v"><span id="gGs">–</span> <small>kt</small></div><div class="note" id="gGsNote"></div></div>
     <div class="m"><div class="l">Position from</div><div class="v" style="font-size:20px" id="gSrc">–</div></div>
   </div>
+  <div id="gSpdRow">
+    <button id="gSpdDn" class="sec mini" aria-label="Slower">−5</button>
+    <input id="gSpdIn" type="number" inputmode="numeric" min="5" max="250" placeholder="auto" aria-label="Set speed">
+    <select id="gSpdUnit" aria-label="Speed unit"><option value="kt">kt</option><option value="mph">mph</option></select>
+    <button id="gSpdUp" class="sec mini" aria-label="Faster">+5</button>
+    <button id="gSpdAuto" class="sec mini">Auto</button>
+  </div>
+  <div class="note">Set the speed you are actually flying or driving (airspeed). It overrides the automatic speed everywhere, including the map. Auto goes back to the automatic choice.</div>
   <select id="gMode" aria-label="Speed source" style="width:100%;margin:6px 0">
     <option value="cruise">Speed: stored cruise + wind (aircraft)</option>
     <option value="measured">Speed: last measured (testing, e.g. car)</option>
   </select>
   <button id="gComp" class="sec" style="width:100%;margin-bottom:6px">Enable compass</button>
   <div class="note" id="gMsg" style="color:#ffb4b4"></div>
-  <div class="note" id="gNote"></div>
+  <details id="gNoteDet"><summary>Notes and limitations</summary><div class="note" id="gNote" style="margin-top:6px"></div></details>
 </div>
 
 <div class="grid">
@@ -361,7 +372,8 @@
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </details>
 
-<p class="note">GPS FAIL v5.6e</p>
+<p class="note">GPS FAIL v5.6f</p>
+<details><summary>About this app: advisory only</summary>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
@@ -369,6 +381,8 @@
   Keep the app in the foreground with the screen on (a wake lock is requested), and test tones/volume
   with your headset on the ground before flying.
 </p>
+</details>
+<details><summary>Map, speed and dead reckoning: limitations</summary>
 <p class="note">
   Map and airfield list: north up, aircraft (or its dead-reckoned position) at the centre; the dashed ring is half
   the range shown. Steering headings use your cruise speed (entered as IAS, converted to TAS for altitude) and the
@@ -377,6 +391,7 @@
   and its error grows with time. Check each airfield's status, runway, PPR and frequency against current
   information before use.
 </p>
+</details>
 
 <div id="lossWarn" role="alertdialog" aria-label="Possible GPS problem">
   <div class="lwh">Possible problem</div>
