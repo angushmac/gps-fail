@@ -125,6 +125,7 @@ function flush(final) {
     const r = v => v == null ? null : +v.toFixed(6);
     meta.dr = S.drTrack.map(p => [p[0], r(p[1]), r(p[2]), r(p[3]), r(p[4]), p[5] == null ? null : Math.round(p[5]), p[6] || 0]);
     meta.drNote = (S.drNotes || []).join(' | ');
+    meta.drMarks = (S.drMarks || []).map(k => [k[0], +k[1].toFixed(6), +k[2].toFixed(6), k[3]]);
   }
   if (final) meta.name = defaultName(pts[0], pts[n - 1]);
   return dbDo(['tracks', 'chunks'], 'readwrite', t => {
@@ -160,27 +161,54 @@ function buildGPX(m, pts0) {
     trkXml(m.name, desc, rows) + '\n</gpx>';
 }
 
-// Dead-reckoning log: predicted track, the real GPS track over the same period, and start/end markers.
+// altitude (m) of the real GPS point nearest in time, so DR points carry <ele> like an ordinary track
+function eleAt(pts, t) {
+  let best = null, bd = Infinity;
+  for (const p of pts) { if (p[3] == null) continue; const d = Math.abs(p[0] - t); if (d < bd) { bd = d; best = p[3]; } }
+  return best;
+}
+const drPtXml = (p, ele, name) => `<trkpt lat="${p[1]}" lon="${p[2]}">${ele != null ? `<ele>${Math.round(ele * 10) / 10}</ele>` : ''}<time>${iso(p[0])}</time>${name || ''}</trkpt>`;
+function drSummary(m, dr) {
+  const t0 = dr[0][0], t1 = dr[dr.length - 1][0];
+  let maxE = 0, endE = null;
+  dr.forEach(p => { if (p[3] != null && p[6] !== 1) { const e = distBrg(p[1], p[2], p[3], p[4]).nm; if (e > maxE) maxE = e; endE = e; } });
+  return `Dead reckoning ${fmtDur(t1 - t0)}, ${dr.length} predicted points.` +
+    (endE != null ? ` Divergence from real position: max ${maxE.toFixed(2)} nm, at end ${endE.toFixed(2)} nm.` : '') +
+    (m.drNote ? ' ' + m.drNote : '');
+}
+
+// Plain DR track: laid out exactly like an ordinary track file (one track, elevations, no waypoints or point names)
+// so that map apps that open the ordinary file will open this one too.
+function buildDrPlainGPX(m, pts0) {
+  const dr = monotonic((m.dr || []).map(p => [p[0], p[1], p[2], p[3], p[4], p[5], p[6]]));
+  const real = monotonic(pts0), name = m.name + ' DR';
+  const desc = `Dead reckoning ${fmtDur(dr[dr.length - 1][0] - dr[0][0])}, ${dr.length} predicted points`;
+  const rows = dr.map(p => drPtXml(p, eleAt(real, p[0])));
+  return gpxHead + `<metadata><name>${esc(name)}</name><desc>${esc(desc)}</desc><time>${iso(dr[0][0])}</time></metadata>\n` +
+    trkXml(name, desc, rows) + '\n</gpx>';
+}
+
+// DR + GPS compare file: predicted track, the real GPS track over the same period, start/end/launch markers, heading names.
 function buildDrGPX(m, pts0) {
   const dr = monotonic((m.dr || []).map(p => [p[0], p[1], p[2], p[3], p[4], p[5], p[6]]));
   const t0 = dr[0][0], t1 = dr[dr.length - 1][0];
-  const real = monotonic(pts0).filter(p => p[0] >= t0 - 5000 && p[0] <= t1 + 5000);
-  // largest and final divergence, where the real position is known (simulation)
-  let maxE = 0, endE = null;
-  dr.forEach(p => { if (p[3] != null && p[6] !== 1) { const e = distBrg(p[1], p[2], p[3], p[4]).nm; if (e > maxE) maxE = e; endE = e; } });
-  const desc = `Dead reckoning ${fmtDur(t1 - t0)}, ${dr.length} predicted points.` +
-    (endE != null ? ` Divergence from real position: max ${maxE.toFixed(2)} nm, at end ${endE.toFixed(2)} nm.` : '') +
-    (m.drNote ? ' ' + m.drNote : '');
-  const drRows = dr.map(p => `<trkpt lat="${p[1]}" lon="${p[2]}"><time>${iso(p[0])}</time>${p[6] === 1 ? '<name>GPS fix (jump back)</name>' : p[5] != null ? `<name>hdg ${p[5]}</name>` : ''}</trkpt>`);
+  const real = monotonic(pts0).filter(p => p[0] >= t0 - 5000 && p[0] <= t1 + 5000), all = monotonic(pts0);
+  const desc = drSummary(m, dr);
+  const drRows = dr.map(p => drPtXml(p, eleAt(all, p[0]), p[6] === 1 ? '<name>GPS fix (jump back)</name>' : p[5] != null ? `<name>hdg ${p[5]}</name>` : ''));
   const realRows = real.map(p => `<trkpt lat="${p[1]}" lon="${p[2]}">${p[3] != null ? `<ele>${p[3]}</ele>` : ''}<time>${iso(p[0])}</time></trkpt>`);
   const first = dr[0], last = dr[dr.length - 1];
-  return gpxHead + `<metadata><name>${esc(m.name)} (DR)</name><desc>${esc(desc)}</desc><time>${iso(t0)}</time></metadata>\n` +
+  const marks = (m.drMarks || []).map(k => `<wpt lat="${k[1]}" lon="${k[2]}"><time>${iso(k[0])}</time><name>DR launched</name><desc>${esc(k[3])}</desc></wpt>`).join('\n');
+  return gpxHead + `<metadata><name>${esc(m.name)} (DR + GPS)</name><desc>${esc(desc)}</desc><time>${iso(t0)}</time></metadata>\n` +
     `<wpt lat="${first[1]}" lon="${first[2]}"><time>${iso(first[0])}</time><name>DR start</name></wpt>\n` +
+    (marks ? marks + '\n' : '') +
     `<wpt lat="${last[1]}" lon="${last[2]}"><time>${iso(last[0])}</time><name>DR end</name></wpt>\n` +
     trkXml('DR predicted', desc, drRows) + '\n' + (realRows.length ? trkXml('GPS actual', 'Recorded GPS positions over the same period', realRows) + '\n' : '') + '</gpx>';
 }
 
-function drFilename(m) { return `${slug(m.name)}_DR_${(m.dr || []).length}pts.gpx`; }
+function drFilename(m, cmp) {
+  const d = m.dr || [], mins = d.length > 1 ? fmtDur(d[d.length - 1][0] - d[0][0]) : '';
+  return cmp ? `${slug(m.name)}_DR_${mins}_with-GPS.gpx` : `${slug(m.name)}_DR_${mins}.gpx`;
+}
 function gpxFilename(m) { return `${slug(m.name)}_${fmtDur(m.end - m.start)}_${Math.round(m.dist)}nm.gpx`; }
 
 async function deliver(blob, fname, mime, share) {
@@ -204,7 +232,8 @@ async function exportTrack(id, share, dr) {
     if (!m || !pts.length) { $('trkInfo').textContent = 'Nothing to export for that track.'; return; }
     if (dr) {
       if (!m.dr || m.dr.length < 2) { $('trkInfo').textContent = 'No dead-reckoning points were recorded for that track.'; return; }
-      await deliver(new Blob([buildDrGPX(m, pts)], { type: 'application/gpx+xml' }), drFilename(m), 'application/gpx+xml', share);
+      const cmp = dr === 'cmp';
+      await deliver(new Blob([cmp ? buildDrGPX(m, pts) : buildDrPlainGPX(m, pts)], { type: 'application/gpx+xml' }), drFilename(m, cmp), 'application/gpx+xml', share);
       return;
     }
     await deliver(new Blob([buildGPX(m, pts)], { type: 'application/gpx+xml' }), gpxFilename(m), 'application/gpx+xml', share);
@@ -242,7 +271,7 @@ async function renderTracks() {
       (live ? ' · recording now' : '') + (m.interrupted ? ' · recovered after the app was closed' : '') + (m.dr && m.dr.length > 1 ? ` · DR log ${m.dr.length} pts` : ' · no DR log (dead reckoning did not run)');
     const btns = live ? '' : `<div class="tb">
       <button class="sec mini" data-act="save" data-id="${m.id}">Save GPX</button>
-      ${m.dr && m.dr.length > 1 ? `<button class="sec mini" data-act="drsave" data-id="${m.id}">Save DR GPX</button>` : ''}
+      ${m.dr && m.dr.length > 1 ? `<button class="sec mini" data-act="drsave" data-id="${m.id}">Save DR GPX</button><button class="sec mini" data-act="drcmp" data-id="${m.id}">DR + GPS GPX</button>` : ''}
       ${CAN_SHARE ? `<button class="sec mini" data-act="share" data-id="${m.id}">Share</button>` : ''}
       <button class="sec mini" data-act="rename" data-id="${m.id}">Rename</button>
       <button class="sec mini stop" data-act="del" data-id="${m.id}">Delete</button></div>`;
@@ -255,7 +284,8 @@ $('trkList').addEventListener('click', async e => {
   if (!b) return;
   const id = Number(b.dataset.id), act = b.dataset.act;
   if (act === 'save') exportTrack(id, false);
-  else if (act === 'drsave') exportTrack(id, CAN_SHARE, true);
+  else if (act === 'drsave') exportTrack(id, false, true);      // saved like an ordinary track, so it can be opened in the same apps
+  else if (act === 'drcmp') exportTrack(id, false, 'cmp');
   else if (act === 'share') exportTrack(id, true);
   else if (act === 'rename') {
     const m = await getTrack(id);

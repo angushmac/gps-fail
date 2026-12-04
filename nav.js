@@ -498,43 +498,59 @@ function arrow(g, x1, y1, x2, y2, col, lw) {
   g.closePath(); g.fill();
 }
 
-// Wind triangle: cruise airspeed along the current heading, plus the wind, giving the ground vector.
+// Wind inset. No wind calculated: one arrow, the track being made good. Wind calculated: the triangle
+// (air vector = heading, wind, resultant ground track) with the resultant track in degrees true.
 function drawWindInset(g, x, y, bw, bh) {
-  const l = S.last, altFt0 = l && l.alt != null ? l.alt * FT : null, sb = speedBasis(altFt0), w = sb.src === 'measured' ? null : NAV.wind;
+  const l = S.last, altFt0 = l && l.alt != null ? l.alt * FT : null, sb = speedBasis(altFt0);
+  const w = sb.src === 'measured' ? null : NAV.wind;           // wind actually being used
   g.strokeStyle = NAV.wind ? 'rgba(77,208,255,.9)' : 'rgba(111,130,168,.55)'; g.lineWidth = 1; g.setLineDash([3, 3]);   // blue once wind is known; transparent so airfields behind stay visible
   g.strokeRect(x + .5, y + .5, bw - 1, bh - 1); g.setLineDash([]);
-  const altFt = l && l.alt != null ? l.alt * FT : null;
   const tas = sb.tas;
-  const dv = typeof GD !== 'undefined' && GD.dr ? GD.dr.v : null;   // while dead reckoning, the track being flown
-  const trk = dv && dv.trk != null ? dv.trk : (l && l.hdg != null && !isNaN(l.hdg) && l.spd * KT > 20 ? l.hdg : null);
-  g.font = '10px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
-  g.fillStyle = '#6f82a8'; g.fillText(sb.src === 'measured' ? 'MEASURED SPEED' : sb.src === 'set' ? 'WIND vs SET SPEED' : 'WIND vs CRUISE', x + 5, y + 4);
-  let hdg = trk, gs = null;
-  if (trk != null) {
+  const dv = typeof GD !== 'undefined' && GD.dr ? GD.dr.v : null;   // while dead reckoning: the heading and track being flown
+  let hdg = null, trk = null, gs = null;
+  if (dv && dv.trk != null) { trk = dv.trk; gs = dv.gs; hdg = dv.hdg != null ? dv.hdg : dv.trk; }
+  else if (l && l.hdg != null && !isNaN(l.hdg) && l.spd * KT > 20) {
+    trk = l.hdg;
     const st = w ? steer(trk, tas, w) : null;
-    if (st) { hdg = st.hdg; gs = st.gs; } else gs = tas;
+    if (st) { hdg = st.hdg; gs = st.gs; } else { hdg = trk; gs = tas; }
   }
-  const area = { cx: x + bw / 2, cy: y + 14 + 36, hw: bw / 2 - 12, hh: 36 };
+  g.font = '10px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
+  g.fillStyle = '#6f82a8';
+  g.fillText(sb.src === 'measured' ? 'MEASURED SPEED' : !w ? 'TRACK (no wind yet)' : sb.src === 'set' ? 'WIND vs SET SPEED' : 'WIND vs CRUISE', x + 5, y + 4);
+  const area = { cx: x + bw / 2, cy: y + 14 + 38, hw: bw / 2 - 16, hh: 29 };
+  const lab = (t, px, py, col, font) => {                       // small label, kept inside the box
+    g.font = font || '9px system-ui,sans-serif'; g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(t, Math.min(x + bw - 24, Math.max(x + 24, px)), Math.min(y + 84, Math.max(y + 18, py)));
+  };
   if (hdg == null) {
-    g.fillStyle = '#8fa0c0'; g.textAlign = 'center'; g.fillText('no track yet', x + bw / 2, y + 40);
+    g.fillStyle = '#8fa0c0'; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText('no track yet', x + bw / 2, y + 40);
+  } else if (!w) {
+    // single arrow, no wind: ground track = heading
+    const L = 28, o = [area.cx - Math.sin(rad(trk)) * L / 2, area.cy + Math.cos(rad(trk)) * L / 2], q = [area.cx + Math.sin(rad(trk)) * L / 2, area.cy - Math.cos(rad(trk)) * L / 2];
+    arrow(g, o[0], o[1], q[0], q[1], '#7CFC9A', 2.5);
+    lab(`${p3(trk)}°T`, q[0] + Math.sin(rad(trk)) * 17, q[1] - Math.cos(rad(trk)) * 12, '#7CFC9A', 'bold 11px system-ui,sans-serif');
   } else {
     const air = [Math.sin(rad(hdg)) * tas, -Math.cos(rad(hdg)) * tas];
-    const wv = w ? [w.e, -w.n] : [0, 0];
-    const gr = [air[0] + wv[0], air[1] + wv[1]];
+    const gr = [air[0] + w.e, air[1] - w.n];
     const xs = [0, air[0], gr[0]], ys = [0, air[1], gr[1]];
     const minx = Math.min(...xs), maxx = Math.max(...xs), miny = Math.min(...ys), maxy = Math.max(...ys);
     const s = Math.min(area.hw * 2 / Math.max(1, maxx - minx), area.hh * 2 / Math.max(1, maxy - miny));
     const ox = area.cx - (minx + maxx) / 2 * s, oy = area.cy - (miny + maxy) / 2 * s;
     const P = v => [ox + v[0] * s, oy + v[1] * s];
-    const o = P([0, 0]), a = P(air), q = P(gr);
-    arrow(g, o[0], o[1], q[0], q[1], '#7CFC9A', 2.5);       // ground track
-    arrow(g, o[0], o[1], a[0], a[1], '#ffffff', 1.5);       // air vector
-    if (w) arrow(g, a[0], a[1], q[0], q[1], '#8fd0ff', 2);  // wind
+    const o = P([0, 0]), a2 = P(air), q = P(gr);
+    arrow(g, o[0], o[1], a2[0], a2[1], '#ffffff', 1.5);      // air vector (heading)
+    arrow(g, a2[0], a2[1], q[0], q[1], '#8fd0ff', 2);        // wind
+    arrow(g, o[0], o[1], q[0], q[1], '#7CFC9A', 2.5);        // resultant ground track
+    const mid = (p, r, off) => { const dx = r[0] - p[0], dy = r[1] - p[1], n = Math.hypot(dx, dy) || 1; return [(p[0] + r[0]) / 2 - dy / n * off, (p[1] + r[1]) / 2 + dx / n * off]; };
+    let m1 = mid(o, a2, 9); lab('HDG', m1[0], m1[1], '#ffffff');       // labels sit beside each arrow, never on the arrowheads
+    m1 = mid(a2, q, 9); lab('WIND', m1[0], m1[1], '#8fd0ff');
+    m1 = mid(o, q, -13); lab(`TRK ${p3(trk)}°T`, m1[0], m1[1], '#7CFC9A', 'bold 10px system-ui,sans-serif');
   }
-  g.textAlign = 'left'; g.textBaseline = 'top';
-  g.fillStyle = '#ffffff'; g.fillText(`${sb.src === 'measured' ? 'SPEED' : 'AIR'} ${Math.round(tas)} kt${sb.src === 'measured' ? '' : ' TAS'}${hdg != null ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36);
+  g.textAlign = 'left'; g.textBaseline = 'top'; g.font = '10px system-ui,sans-serif';
+  g.fillStyle = '#ffffff'; g.fillText(`${sb.src === 'measured' || !w ? 'SPEED' : 'AIR'} ${Math.round(tas)} kt${sb.src === 'measured' || !w ? '' : ' TAS'}${hdg != null && w ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36);
   g.fillStyle = w ? '#8fd0ff' : NAV.wind ? '#8fa0c0' : '#ff4d4d'; g.fillText(w ? `WIND ${p3(w.from)}°/${Math.round(w.spd)} kt` : NAV.wind ? 'WIND not used (measured)' : 'WIND not yet known', x + 5, y + bh - 24);
-  g.fillStyle = '#7CFC9A'; g.fillText(gs != null && trk != null ? `GROUND ${Math.round(gs)} kt ${p3(trk)}°` : 'GROUND –', x + 5, y + bh - 12);
+  g.fillStyle = '#7CFC9A'; g.font = 'bold 11px system-ui,sans-serif';
+  g.fillText(gs != null && trk != null ? `GROUND ${Math.round(gs)} kt ${p3(trk)}°T` : 'GROUND –', x + 5, y + bh - 13);
 }
 
 function drawDivMap(ref, rows, now) {

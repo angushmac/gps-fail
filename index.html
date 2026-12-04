@@ -100,9 +100,24 @@
   #chart{height:84px}
   .wgrid{display:grid;grid-template-columns:1.25fr 1fr;gap:10px;align-items:start}
   #wBig{font-size:25px}
-  #gSpdRow{display:grid;grid-template-columns:52px 1fr 64px 52px 62px;gap:6px;align-items:center;margin:8px 0 4px}
-  #gSpdRow button{padding:10px 0;font-size:15px;margin:0}
-  #gSpdRow input,#gSpdRow select{width:100%;padding:9px 6px;font-size:18px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font-family:inherit;text-align:center}
+  button,input,select,summary,label{touch-action:manipulation}   /* no double-tap zoom on quick taps */
+  #gSpdRow{display:grid;grid-template-columns:64px minmax(0,1fr) 64px 58px 28px;gap:6px;align-items:center;margin:8px 0 4px}
+  #gSpdRow button{padding:0;height:56px;font-size:26px;font-weight:700;margin:0;line-height:1}
+  #gSpdRow #gSpdAuto{font-size:16px}
+  #gSpdRow input::placeholder{font-size:14px;font-weight:500}
+  #gSpdRow #gSpdUnit{height:auto;padding:4px 0;font-size:12px;font-weight:600;background:none;border:none;color:var(--dim);text-align:right;width:100%}
+  #gSpdRow input{width:100%;height:56px;padding:0 4px;font-size:22px;font-weight:700;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font-family:inherit;text-align:center;box-sizing:border-box}
+  #tip{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);width:calc(100% - 28px);max-width:600px;z-index:85;background:#0f2a44;border:2px solid #4dd0ff;border-radius:14px;padding:12px 56px 12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.7);display:none}
+  #tip #tipTxt{font-size:19px;font-weight:700;line-height:1.3}
+  #tip #tipSub{font-size:13px;color:#a9c8e6;margin-top:3px}
+  #tip #tipX{position:absolute;right:6px;top:6px;width:44px;height:44px;padding:0;font-size:22px;background:transparent;border:none;color:#fff}
+  #freqBar{transition:opacity .6s}
+  #freqBar .fb{transition:padding .6s}
+  #freqBar.dim{opacity:.5}
+  #freqBar.dim .fb{padding:2px 6px}
+  #freqBar.dim .fv{font-size:24px;line-height:1.1}
+  #freqBar.dim .fl{font-size:11px}
+  #freqBar.dim .fs{display:none}
   #windCard.have{border-color:#4dd0ff;background:#0f2a44}
   #windCard.have #wBig{color:#8fd0ff}
   .wgrid select{width:100%;margin-top:6px}
@@ -175,7 +190,7 @@
 </head>
 <body>
 <header>
-  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.6f</small></h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.6g</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
@@ -197,11 +212,11 @@
     <div class="m"><div class="l">Position from</div><div class="v" style="font-size:20px" id="gSrc">–</div></div>
   </div>
   <div id="gSpdRow">
-    <button id="gSpdDn" class="sec mini" aria-label="Slower">−5</button>
+    <button id="gSpdDn" class="sec" aria-label="Slower by 5">−5</button>
     <input id="gSpdIn" type="number" inputmode="numeric" min="5" max="250" placeholder="auto" aria-label="Set speed">
-    <select id="gSpdUnit" aria-label="Speed unit"><option value="kt">kt</option><option value="mph">mph</option></select>
-    <button id="gSpdUp" class="sec mini" aria-label="Faster">+5</button>
-    <button id="gSpdAuto" class="sec mini">Auto</button>
+    <button id="gSpdUp" class="sec" aria-label="Faster by 5">+5</button>
+    <button id="gSpdAuto" class="sec">Auto</button>
+    <button id="gSpdUnit" aria-label="Speed unit: tap to switch between kt and mph">kt</button>
   </div>
   <div class="note">Set the speed you are actually flying or driving (airspeed). It overrides the automatic speed everywhere, including the map. Auto goes back to the automatic choice.</div>
   <select id="gMode" aria-label="Speed source" style="width:100%;margin:6px 0">
@@ -372,7 +387,7 @@
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </details>
 
-<p class="note">GPS FAIL v5.6f</p>
+<p class="note">GPS FAIL v5.6g</p>
 <details><summary>About this app: advisory only</summary>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
@@ -392,6 +407,8 @@
   information before use.
 </p>
 </details>
+
+<div id="tip" role="status" aria-live="polite"><div id="tipTxt"></div><div id="tipSub"></div><button id="tipX" aria-label="Dismiss">✕</button></div>
 
 <div id="lossWarn" role="alertdialog" aria-label="Possible GPS problem">
   <div class="lwh">Possible problem</div>

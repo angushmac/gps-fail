@@ -24,7 +24,7 @@ function saveCfg() {
 // ---------- state ----------
 const S = {
   running: false, watchId: null, startedAt: 0, lastFixAt: 0, last: null,
-  samples: [], track: [], drTrack: [], drNotes: [], fixes: 0, errors: 0, lastErr: null,
+  samples: [], track: [], drTrack: [], drNotes: [], drMarks: [], fixes: 0, errors: 0, lastErr: null,
   level: 0, lowerSince: 0, lastAlertAt: 0, override: null,
   acquiring: false, reasons: [], gap: 0, wake: null, lagBase: null, lastTs: 0, stale: 0, staleRun: 0, sim: false, truth: null
 };
@@ -151,7 +151,7 @@ function start() {
   requestWake();
   S.running = true;
   S.startedAt = Date.now();
-  S.lastFixAt = 0; S.last = null; S.samples = []; S.track = []; S.maxGs = 0; S.drTrack = []; S.drNotes = [];
+  S.lastFixAt = 0; S.last = null; S.samples = []; S.track = []; S.maxGs = 0; S.drTrack = []; S.drNotes = []; S.drMarks = [];
   S.fixes = 0; S.errors = 0; S.lastErr = null; S.lagBase = null; S.lastTs = 0; S.stale = 0; S.staleRun = 0;
   S.level = 0; S.lowerSince = 0; S.lastAlertAt = 0; S.resumedAt = 0; S.hiddenAt = 0;
   if (typeof navReset === 'function') navReset();

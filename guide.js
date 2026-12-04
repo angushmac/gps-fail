@@ -7,7 +7,8 @@ const GD = {
   comp: { h: null, at: 0, acc: null, flat: true, sx: 0, sy: 0 },
   cOffH: 0, cOffT: 0, offN: 0,        // compass offsets learned from GPS while it is good (heading / track)
   hist: [], good: null, dr: null, frozen: null, lastRender: 0, cruiseOk: false,
-  userTas: null                        // speed (kt, airspeed) set by the pilot; null = automatic
+  userTas: null,                       // speed (kt, airspeed) set by the pilot; null = automatic
+  chist: []                            // recent compass headings [time, magnetic heading], used to catch up after a late DR start
 };
 try {
   const t = JSON.parse(localStorage.getItem('gpswatch.target') || 'null');
@@ -82,7 +83,7 @@ function measured(t) {
 
 function guideReset() {
   GD.hist = []; GD.good = null; GD.dr = null; GD.frozen = null;
-  GD.cOffH = 0; GD.cOffT = 0; GD.offN = 0; GD.cruiseOk = false; GD.userTas = null;
+  GD.cOffH = 0; GD.cOffT = 0; GD.offN = 0; GD.cruiseOk = false; GD.userTas = null; GD.chist = [];
   S.sim = false; S.truth = null;
   const b = $('btnSim'); if (b) { b.textContent = 'Simulate GPS loss'; b.classList.remove('stop'); }
 }
@@ -117,18 +118,25 @@ function measuredGsNow(now) {
   return m ? m.gs : (S.last && S.last.spd != null ? S.last.spd * KT : null);
 }
 
-function drVel(now) {
-  const f = GD.frozen, ok = compassOk(now), w = NAV.wind, tas = tasNow();
+// compass heading (magnetic) recorded closest to time t, if one was taken within 3 s
+function compAt(t) {
+  const a = GD.chist; let best = null, bd = 3000;
+  for (let i = a.length - 1; i >= 0; i--) { const dd = Math.abs(a[i][0] - t); if (dd < bd) { bd = dd; best = a[i][1]; } if (a[i][0] < t - 3000) break; }
+  return best;
+}
+
+function drVel(now, hm) {
+  const f = GD.frozen, ok = hm != null || compassOk(now), w = NAV.wind, tas = tasNow(), cH = hm != null ? hm : GD.comp.h;
   if (drUsesMeasured()) {
     if (!f || f.gs == null) return null;
     let trk, src;
-    if (ok) { trk = w360(toTrue(GD.comp.h) + GD.cOffT); src = 'compass + last measured speed'; }
+    if (ok) { trk = w360(toTrue(cH) + GD.cOffT); src = 'compass + last measured speed'; }
     else if (f.trk != null) { trk = f.trk; src = 'last track + last measured speed'; }
     else return null;
     return { e: f.gs * Math.sin(rad(trk)), n: f.gs * Math.cos(rad(trk)), gs: f.gs, trk, src };
   }
   let hdg, src;
-  if (ok) { hdg = w360(toTrue(GD.comp.h) + GD.cOffH); src = 'compass'; }
+  if (ok) { hdg = w360(toTrue(cH) + GD.cOffH); src = 'compass'; }
   else if (f && f.trk != null) { const st = steer(f.trk, tas, w); hdg = st ? st.hdg : f.trk; src = 'last heading'; }
   else if (f && f.hdg != null) { hdg = f.hdg; src = 'last heading'; }
   else return null;
@@ -137,8 +145,8 @@ function drVel(now) {
     src: `${src} + ${userSpd() ? 'your set speed' : 'cruise'} ${Math.round(tas)} kt TAS + ${w ? 'wind ' + p3(w.from) + '/' + Math.round(w.spd) : 'no wind estimate (assumed calm)'}` };
 }
 
-function drStep(dt, now) {
-  const d = GD.dr, v = drVel(now);
+function drStep(dt, now, hm) {
+  const d = GD.dr, v = drVel(now, hm);
   if (!v) { d.noData = true; d.tAt = now; return; }
   d.noData = false;
   const dm = Math.hypot(v.e, v.n) / KT * dt;
@@ -158,14 +166,36 @@ function drActivate(now) {
   if (trk != null) { const st = steer(trk, tasNow(), w); if (st) hdg = st.hdg; }
   GD.frozen = { gs, trk, hdg };
   const tas = cruiseTasNow(), plaus = gs != null && gs >= CRUISE_FRAC * tas;
-  GD.dr = { lat: a.lat, lon: a.lon, t0: a.at, tAt: a.at, dist: 0, v: null, noData: false, trail: [[a.lat, a.lon]], plaus, gs0: gs };
-  drStep(Math.min(3600, Math.max(0, (now - a.at) / 1000)), now);
+  GD.dr = { lat: a.lat, lon: a.lon, t0: a.at, tAt: a.at, act: now, nextTip: now + 60000, tipN: 0, dist: 0, v: null, noData: false, trail: [[a.lat, a.lon]], plaus, gs0: gs };
+  const cu = drCatchUp(a, now);
   const gsTxt = gs != null ? ktMph(gs) : 'unknown';
   const basis = userSpd() ? `speed set by pilot: ${ktMph(GD.userTas)} TAS` : cfg.drMode === 'measured' ? `speed source set to last measured: using ${gsTxt}`
     : plaus ? `ground speed at GPS loss ${gsTxt} is consistent with cruise: using stored cruise ${ktMph(tas)} TAS + wind`
     : `ground speed at GPS loss ${gsTxt} is below ${ktMph(CRUISE_FRAC * tas)} (${Math.round(CRUISE_FRAC * 100)}% of cruise): using last measured speed, NOT cruise`;
   log('Dead reckoning started: ' + basis);
   S.drNotes.push('DR speed: ' + basis);
+  const delay = Math.max(0, (now - a.at) / 1000);
+  const cuTxt = `DR launched ${delay.toFixed(0)} s after the last good fix` + (delay >= 2 ? `; the gap was flown ${cu.how}` : '');
+  log(cuTxt); S.drNotes.push(cuTxt);
+  if (S.drMarks) S.drMarks.push([now, GD.dr.lat, GD.dr.lon, cuTxt]);
+}
+
+// DR cannot start the instant the last fix was taken. The gap since that fix is flown retrospectively second by second,
+// using the compass headings recorded at the time where there are any (else the current heading), and every point is logged,
+// so the saved DR track starts at the last good fix instead of jumping ahead in one straight line.
+function drCatchUp(a, now) {
+  const d = GD.dr, t0 = Math.max(a.at, now - 3600000);
+  const log1 = (t, h) => { if (S.running) S.drTrack.push([t, d.lat, d.lon, null, null, d.v && d.v.hdg != null ? d.v.hdg : (h != null ? Math.round(toTrue(h)) : null), 0]); };
+  if (S.running) S.drTrack.push([a.at, a.lat, a.lon, null, null, null, 0]);
+  let fromHist = 0, fromNow = 0;
+  for (let t = t0; t < now; t += 1000) {
+    const dt = Math.min(1000, now - t), te = t + dt, h = compAt(t + dt / 2);
+    if (h != null) fromHist++; else fromNow++;
+    drStep(dt / 1000, te, h);
+    if (te - (S.drTrack.length ? S.drTrack[S.drTrack.length - 1][0] : 0) >= 1000) log1(te, h);
+  }
+  d.tAt = now;
+  return { how: fromHist && !fromNow ? 'on the recorded compass headings' : fromHist ? 'partly on recorded compass headings, partly on the current heading' : 'on the current heading (no earlier compass record)' };
 }
 
 function drCurrent(now) {
@@ -210,7 +240,7 @@ function drLog(now) {
 function guideTick() {
   const now = Date.now();
   const gap = S.lastFixAt ? (now - Math.max(S.lastFixAt, S.resumedAt || 0)) / 1000 : (S.running ? (now - S.startedAt) / 1000 : 0);
-  const degraded = !!(S.running && S.last && (S.level >= 2 || gap >= cfg.warnGap));
+  const degraded = !!(S.running && S.last && (S.level >= 2 || gap >= cfg.warnGap || S.sim));   // a simulated loss starts DR at once
   if (degraded) {
     if (!GD.dr) drActivate(now);
     else drStep(Math.min(10, (now - GD.dr.tAt) / 1000), now);
@@ -222,7 +252,7 @@ function guideTick() {
       const msg = j ? `Dead reckoning ended (GPS back): the estimate was ${j.nm.toFixed(2)} nm from the GPS fix after ${mins.toFixed(1)} min` : 'Dead reckoning ended (GPS back)';
       log(msg); S.drNotes.push(msg);
       if (L) S.drTrack.push([now, L.lat, L.lon, L.lat, L.lon, null, 1]);   // final point = the real fix: the "jump"
-      GD.dr = null; GD.cruiseOk = false;
+      GD.dr = null; GD.cruiseOk = false; hideTip();
     }
     // learn how the phone compass relates to GPS while GPS is good
     if (S.running && compassOk(now)) {
@@ -239,12 +269,33 @@ function guideTick() {
       }
     }
   }
+  // compass record (for catching up a late DR start)
+  if (S.running && compassOk(now)) { GD.chist.push([now, GD.comp.h]); while (GD.chist.length && now - GD.chist[0][0] > 300000) GD.chist.shift(); }
+  drTips(now);
   drConfirmUi();
   renderGuide(now);
 }
 
+// ---------- reminders while dead reckoning ----------
+const TIP1 = ['Keep phone oriented “exactly” to heading', ''];
+const TIP2 = ['Check orientation, remember the 1:60 rule', '1° of error is about 1 nm off for every 60 nm flown'];
+let tipTimer = null;
+function hideTip() { clearTimeout(tipTimer); const t = $('tip'); if (t) t.style.display = 'none'; }
+function showTip(m) {
+  $('tipTxt').textContent = m[0]; $('tipSub').textContent = m[1]; $('tipSub').style.display = m[1] ? '' : 'none';
+  $('tip').style.display = 'block';
+  clearTimeout(tipTimer); tipTimer = setTimeout(hideTip, 30000);
+}
+function drTips(now) {
+  const d = GD.dr, bar = $('freqBar');
+  bar.classList.toggle('dim', !!(d && now - d.act >= 60000));      // the big frequency button fades and shrinks after the first minute of DR
+  if (!d || !S.running) return;
+  if (now >= d.nextTip) { showTip(d.tipN === 0 ? TIP1 : TIP2); d.tipN++; d.nextTip = now + 180000; }
+}
+$('tipX').addEventListener('click', hideTip);
+
 // ---------- pilot-set speed ----------
-const spdUnit = () => $('gSpdUnit').value === 'mph' ? 'mph' : 'kt';
+const spdUnit = () => $('gSpdUnit').textContent.trim() === 'mph' ? 'mph' : 'kt';
 const fromKt = k => spdUnit() === 'mph' ? k * MPH : k;
 const toKtU = v => spdUnit() === 'mph' ? v / MPH : v;
 function setUserSpd(kt) {
@@ -267,8 +318,8 @@ $('gSpdUp').addEventListener('click', () => spdStep(1));
 $('gSpdDn').addEventListener('click', () => spdStep(-1));
 $('gSpdAuto').addEventListener('click', () => setUserSpd(null));
 $('gSpdIn').addEventListener('change', e => { const v = parseFloat(e.target.value); setUserSpd(isFinite(v) && v > 0 ? toKtU(v) : null); });
-$('gSpdUnit').addEventListener('change', () => { try { localStorage.setItem('gpswatch.spdUnit', $('gSpdUnit').value); } catch (e) {} renderGuide(Date.now()); });
-try { const u = localStorage.getItem('gpswatch.spdUnit'); if (u === 'mph' || u === 'kt') $('gSpdUnit').value = u; } catch (e) {}
+$('gSpdUnit').addEventListener('click', () => { $('gSpdUnit').textContent = spdUnit() === 'kt' ? 'mph' : 'kt'; try { localStorage.setItem('gpswatch.spdUnit', spdUnit()); } catch (e) {} $('gSpdIn').blur(); renderGuide(Date.now()); });
+try { const u = localStorage.getItem('gpswatch.spdUnit'); if (u === 'mph' || u === 'kt') $('gSpdUnit').textContent = u; } catch (e) {}
 
 // ---------- guidance display ----------
 function drawDial(cur, desired) {
