@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="GPS FAIL">
+<meta name="apple-mobile-web-app-title" content="GPS FAIL 5.7">
 <meta name="application-name" content="GPS FAIL">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
-<title>GPS FAIL</title>
+<title>GPS FAIL 5.7</title>
 <style>
   :root{
     --bg:#0b1220; --card:#131c2e; --line:#243049; --txt:#e8eefc; --dim:#8fa0c0;
@@ -118,6 +118,21 @@
   #freqBar.dim .fv{font-size:24px;line-height:1.1}
   #freqBar.dim .fl{font-size:11px}
   #freqBar.dim .fs{display:none}
+  body.flying .setup{display:none}
+  body.flying.showSetup .setup{display:block}
+  body.flying #preCard{display:none}
+  #btnSetup{display:none}
+  body.flying #btnSetup{display:block}
+  #preCard ul{list-style:none;margin:0;padding:0}
+  #preCard li{display:flex;gap:8px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px;cursor:pointer}
+  #preCard li:last-child{border-bottom:none}
+  #preCard li b{width:20px;flex:none;text-align:center}
+  #preCard li.ok b{color:#7CFC9A}
+  #preCard li.warn b{color:#ffd166}
+  #preCard li span{color:var(--dim);font-size:13px}
+  #sugg{width:100%;margin:8px 0;padding:16px;font-size:20px;font-weight:800;background:#2e8b2a;color:#fff;border:3px solid #fff;border-radius:14px;line-height:1.25}
+  .dsl{font-size:13px;margin:6px 0}
+  .dsl.warn{color:#ffd166}
   #windCard.have{border-color:#4dd0ff;background:#0f2a44}
   #windCard.have #wBig{color:#8fd0ff}
   .wgrid select{width:100%;margin-top:6px}
@@ -190,13 +205,16 @@
 </head>
 <body>
 <header>
-  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.6g</small></h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7 (branch)</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
 <div id="status"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start (below the wind panel) to begin</div>
   <button id="btnCallJump" aria-label="Radio call read-out">RADIO</button></div>
 <div id="msg"></div>
+
+<div class="card" id="preCard"><h2>Pre-flight check</h2><ul id="preList"></ul><div class="note">Amber items are worth a look before flying. Tap one to open the relevant section.</div></div>
+<button id="sugg" style="display:none"></button>
 
 <div class="card" id="navCard" style="display:none">
   <div class="gh"><h2 style="margin:0">Going to</h2><span style="display:flex;gap:6px"><button id="gMap" class="sec mini">Map</button><button id="gCancel" class="sec mini">Cancel</button></span></div>
@@ -287,11 +305,17 @@
 <div class="row">
   <button id="btnStart">Start</button>
   <button id="btnStop" class="stop" style="display:none">Stop</button>
-  <button id="btnSim" class="sec small">Simulate GPS loss</button>
+  <button id="btnSetup" class="sec small">Set-up</button>
   <button id="btnDiv" class="grass">Nearest airfields</button>
 </div>
 
-<details>
+<details class="setup" id="detTest">
+  <summary>Test tools (ground testing)</summary>
+  <div class="note" style="margin:8px 0">Simulate GPS loss: real GPS fixes are ignored (but still recorded) so dead reckoning can be checked against the truth. Press Start first.</div>
+  <button id="btnSim" class="sec small" style="width:100%;flex:none;font-size:15px;padding:12px">Simulate GPS loss</button>
+</details>
+
+<details class="setup" id="detAlert">
   <summary>Alert settings</summary>
   <div class="set">
     <span>Warn: accuracy worse than (m)</span><input type="number" data-k="warnAcc" min="5">
@@ -310,7 +334,7 @@
   <button id="btnTest" class="sec small" style="width:100%;margin-top:10px">Test alert tones (no GPS needed)</button>
 </details>
 
-<details>
+<details class="setup" id="detAc">
   <summary>Aircraft data</summary>
   <div class="set2">
     <label>Callsign<input id="cCs" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
@@ -327,14 +351,14 @@
   </div>
 </details>
 
-<details>
+<details class="setup" id="detFld">
   <summary>Airfields</summary>
   <div class="note" id="fCount" style="margin-top:8px"></div>
   <div class="note" id="fMsg"></div>
   <div class="fld"><input id="fSearch" type="search" placeholder="Search name or code to edit or delete" style="grid-column:1/-1"></div>
   <div id="fResults"></div>
   <div class="note" style="margin-top:10px"><b>Import</b> a CSV (e.g. OurAirports <i>airports.csv</i>) or a JSON list of
-  {"name","id","lat","lon","elev","freq"}. Stored on this device for offline use. You can also import OurAirports <i>airport-frequencies.csv</i> to add radio frequencies to your airfields. Re-importing replaces imported fields but keeps ones you added or edited.</div>
+  {"name","id","lat","lon","elev","freq"}. Stored on this device for offline use. You can also import OurAirports <i>airport-frequencies.csv</i> to add radio frequencies to your airfields. A JSON dataset file (<b>gps-fail-airfields/1</b>: several frequencies, runways, validity dates; see the templates folder) replaces only its own dataset. A re-import of a plain CSV replaces the plain imported fields. Airfields you add or edit yourself, and curated datasets, are never overwritten.</div>
   <div class="fld"><input id="fCountry" type="text" value="GB" placeholder="Country codes, e.g. GB,IE,FR">
   <input id="fileIn" type="file" accept=".csv,.json,.txt"></div>
   <div class="note" style="margin-top:10px"><b id="fFormTitle">Add an airfield</b> (private or farm strips too).
@@ -350,6 +374,8 @@
     <button id="fAdd" class="sec">Add airfield</button>
     <button id="fCancel" class="sec" style="display:none">Cancel edit</button>
   </div>
+  <div id="dsList"></div>
+  <button id="fUndo" class="sec" style="width:100%;margin-bottom:6px;display:none">Undo last import</button>
   <button id="fClear" class="sec stop" style="width:100%">Delete all airfields</button>
 </details>
 
@@ -368,7 +394,7 @@
   <div class="note">Dotted-underlined words update by themselves (position, time since last fix, heading, airfield). Grey brackets are for you to fill in: tap one and type. Everything else can be edited, and your edits are kept. The airfield named is the one you chose with Go to, otherwise the nearest one. This is a suggested wording only: check it against current UK radiotelephony guidance and your training.</div>
 </details>
 
-<details>
+<details class="setup" id="detData">
   <summary>Data, storage &amp; backup</summary>
   <div class="note" id="stInfo" style="margin-top:8px"></div>
   <button id="stPersist" class="sec" style="width:100%;margin:6px 0">Ask the browser to protect this data</button>
@@ -381,14 +407,14 @@
 
 <details id="logDet"><summary>Event log</summary><div id="log" style="margin-top:8px"><div>No events yet</div></div></details>
 
-<details id="trkCard"><summary>Saved tracks</summary>
+<details class="setup" id="trkCard"><summary>Saved tracks</summary>
   <div class="note" id="trkInfo" style="margin-top:8px"></div>
   <div id="trkList"></div>
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </details>
 
-<p class="note">GPS FAIL v5.6g</p>
-<details><summary>About this app: advisory only</summary>
+<p class="note">GPS FAIL v5.7 (branch from v5.6g)</p>
+<details class="setup"><summary>About this app: advisory only</summary>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
@@ -397,7 +423,7 @@
   with your headset on the ground before flying.
 </p>
 </details>
-<details><summary>Map, speed and dead reckoning: limitations</summary>
+<details class="setup"><summary>Map, speed and dead reckoning: limitations</summary>
 <p class="note">
   Map and airfield list: north up, aircraft (or its dead-reckoned position) at the centre; the dashed ring is half
   the range shown. Steering headings use your cruise speed (entered as IAS, converted to TAS for altitude) and the
@@ -432,5 +458,6 @@
 <script src="guide.js"></script>
 <script src="call.js"></script>
 <script src="tracks.js"></script>
+<script src="v57.js"></script>
 </body>
 </html>

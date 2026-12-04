@@ -1,0 +1,2 @@
+dataset,airac,valid_from,valid_to,id,name,latitude_deg,longitude_deg,elevation_ft,category,twr,app,radar,afis,ag,ctaf,info,ppr,notes
+my-dataset,,YYYY-MM-DD,YYYY-MM-DD,CODE,Airfield name,0.0000,0.0000,0,civil,118.000,,,,,,,no,

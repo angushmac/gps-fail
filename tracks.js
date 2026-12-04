@@ -330,7 +330,7 @@ $('stPersist').addEventListener('click', async () => {
 
 // ---------- backup / restore ----------
 async function buildBackup(withTracks) {
-  const b = { app: 'gps-watch', version: 3, created: new Date().toISOString(), cfg, fields: FIELDS, freqs: FREQS };
+  const b = { app: 'gps-watch', version: 3, created: new Date().toISOString(), cfg, fields: FIELDS, freqs: FREQS, datasets: DATASETS };
   if (withTracks) {
     b.tracks = [];
     for (const m of await listTracks()) if (!m.live) b.tracks.push({ meta: m, pts: await loadPts(m.id) });
@@ -345,8 +345,10 @@ async function doBackup(share) {
     const d = new Date();
     const fname = `gps-fail-backup_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${withTracks ? '_with-tracks' : ''}.json`;
     const blob = new Blob([JSON.stringify(b)], { type: 'application/json' });
-    if (await deliver(blob, fname, 'application/json', share))
+    if (await deliver(blob, fname, 'application/json', share)) {
+      try { localStorage.setItem('gpswatch.lastBackup', String(Date.now())); } catch (e) {}
       $('bkMsg').textContent = `Backup made: ${fname} (${fmtBytes(blob.size)}). Keep a copy somewhere other than this phone.`;
+    }
   } catch (e) { $('bkMsg').textContent = 'Backup failed: ' + e.message; }
 }
 $('bkSave').addEventListener('click', () => doBackup(false));
@@ -364,6 +366,7 @@ $('bkFile').addEventListener('change', async e => {
     if (b.cfg) { cfg = Object.assign({}, DEFAULTS, b.cfg); saveCfg(); }
     if (Array.isArray(b.fields)) { FIELDS = b.fields; saveFields(); }
     if (b.freqs && typeof b.freqs === 'object') { FREQS = b.freqs; saveFreqs(); }
+    if (b.datasets && typeof b.datasets === 'object') { DATASETS = b.datasets; saveDatasets(); }
     let added = 0;
     for (const t of (b.tracks || [])) {
       if (await getTrack(t.meta.id)) continue;

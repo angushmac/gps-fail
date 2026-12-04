@@ -1,0 +1,27 @@
+{
+  "schema": "gps-fail-airfields/1",
+  "template": true,
+  "dataset": "my-dataset-template",
+  "source": "where the data came from, e.g. UK AIP section and date",
+  "airac_cycle": "cycle identifier, optional",
+  "valid_from": "YYYY-MM-DD",
+  "valid_to": "YYYY-MM-DD",
+  "fields": [
+    {
+      "id": "ICAO or your own short code",
+      "name": "Airfield name",
+      "lat": 0.0000,
+      "lon": 0.0000,
+      "elev_ft": 0,
+      "category": "civil",
+      "runways": [ { "id": "09/27", "len_m": 0, "surface": "asph" } ],
+      "freq": [
+        { "type": "TWR", "mhz": "118.000" },
+        { "type": "APP", "mhz": "118.000" },
+        { "type": "RAD", "mhz": "118.000" }
+      ],
+      "ppr": false,
+      "notes": ""
+    }
+  ]
+}

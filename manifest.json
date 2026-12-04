@@ -1,6 +1,7 @@
 {
-  "name": "GPS FAIL – GPS signal monitor and diversion aid",
-  "short_name": "GPS FAIL",
+  "id": "gps-fail-v57",
+  "name": "GPS FAIL 5.7 (branch)",
+  "short_name": "GPS FAIL 5.7",
   "description": "Monitors GPS signal quality in flight and warns when it weakens. Works offline.",
   "start_url": "./",
   "scope": "./",

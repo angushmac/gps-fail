@@ -31,7 +31,7 @@ const tasNow = () => GD.userTas != null ? GD.userTas : cruiseTasNow();
 // ---------- target ----------
 function saveTarget() { try { localStorage.setItem('gpswatch.target', JSON.stringify(GD.target)); } catch (e) {} }
 function setTarget(f) {
-  GD.target = { id: f.id || '', n: f.n, lat: f.lat, lon: f.lon, e: f.e, fr: f.fr || '' };
+  GD.target = { id: f.id || '', n: f.n, lat: f.lat, lon: f.lon, e: f.e, fr: f.fr || '', frs: f.frs || null, cat: f.cat || '' };
   saveTarget(); startCompass(); log('Going to ' + (f.id || f.n));
   renderGuide(Date.now()); navRender();
   $('navCard').scrollIntoView({ block: 'start' });
@@ -356,7 +356,7 @@ function renderGuide(now) {
   $('mapTrack').style.display = t ? '' : 'none';
   if (!t) { card.style.display = 'none'; return; }
   card.style.display = 'block';
-  $('gTitle').textContent = (t.id ? t.id + ' · ' : '') + t.n + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '') + (ff(t) ? ` · ${ff(t)} MHz` : '');
+  $('gTitle').textContent = (t.id ? t.id + ' · ' : '') + t.n + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '') + frsLine(t);
   $('gMode').value = cfg.drMode || 'cruise';
   const l = S.last, dr = GD.dr, ok = compassOk(now);
   const measuredMode = speedMeasured();
@@ -462,6 +462,7 @@ $('gMode').addEventListener('change', e => { cfg.drMode = e.target.value; saveCf
 $('btnStart').addEventListener('click', startCompass);
 $('btnSim').addEventListener('click', () => {
   if (!S.running && !S.sim) { showMsg('Press Start first, then simulate a GPS loss.'); return; }
+  if (!S.sim && !confirm('Start a TEST? Real GPS fixes will be ignored until you press END simulation.')) return;
   if (S.sim && GD.dr && S.truth) {   // ending a simulation: report how far the estimate had drifted
     const j = distBrg(GD.dr.lat, GD.dr.lon, S.truth.lat, S.truth.lon), mins = (Date.now() - GD.dr.t0) / 60000;
     const msg = `Simulation ended: dead-reckoned position was ${j.nm.toFixed(2)} nm from the real position after ${mins.toFixed(1)} min and ${GD.dr.dist.toFixed(1)} nm flown`;

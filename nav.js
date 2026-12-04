@@ -9,6 +9,21 @@ try { FREQS = JSON.parse(localStorage.getItem(FREQS_KEY) || '{}') || {}; } catch
 const saveFreqs = () => { try { localStorage.setItem(FREQS_KEY, JSON.stringify(FREQS)); return true; } catch (e) { return false; } };
 // radio frequency for an airfield: its own entry, else from an imported frequencies file
 const ff = f => (f && (f.fr || FREQS[String(f.id || '').toUpperCase()] || FREQS[String(f.ix || '').toUpperCase()])) || '';
+// Dataset bookkeeping (v5.7): which curated datasets are loaded, from which source, valid when
+const DS_KEY = 'gpswatch.datasets', UNDO_KEY = 'gpswatch.undo';
+let DATASETS = {};
+try { DATASETS = JSON.parse(localStorage.getItem(DS_KEY) || '{}') || {}; } catch (e) { DATASETS = {}; }
+const saveDatasets = () => { try { localStorage.setItem(DS_KEY, JSON.stringify(DATASETS)); return true; } catch (e) { return false; } };
+// frequencies shown for an airfield: up to three typed ones (e.g. TWR, APP, RAD), else the single stored one
+const frsLine = f => {
+  if (!f) return '';
+  if (f.frs && f.frs.length) return ' · ' + f.frs.slice(0, 3).map(x => `${x.t} ${x.f}`).join(' · ');
+  return ff(f) ? ` · ${ff(f)} MHz` : '';
+};
+const okMhz = s => /^\d{3}\.\d{2,3}$/.test(s) && +s >= 108 && +s < 137;
+const FPRI = ['TWR', 'AFIS', 'A/G', 'AG', 'CTAF', 'UNIC', 'INFO', 'APP', 'RAD', 'FIS'];
+const sortFreqs = frs => frs.sort((x, y) => (FPRI.indexOf(x.t) < 0 ? 99 : FPRI.indexOf(x.t)) - (FPRI.indexOf(y.t) < 0 ? 99 : FPRI.indexOf(y.t)));
+const primaryFreq = frs => { const a = frs.slice().sort((x, y) => (FPRI.indexOf(x.t) < 0 ? 99 : FPRI.indexOf(x.t)) - (FPRI.indexOf(y.t) < 0 ? 99 : FPRI.indexOf(y.t))); return a.length ? a[0].f : ''; };
 const WIND_MAX_KT = 40;             // nobody flies a microlight in more than this: a larger estimate is treated as an error
 const WIND_MIN_KT = 43.5;           // below about 50 mph ground speed: not flying, so no wind estimate
 const MAP_STEPS = [2, 5, 10, 25, 50, 100, 150];
@@ -256,8 +271,8 @@ function renderDiv(now) {
     put(el, '.dn', String(i + 1)); put(el, '.di', r.f.id || ''); put(el, '.dnm', r.f.n || '');
     put(el, '.d1', r.nm.toFixed(1)); put(el, '.d2', p3(r.brg)); put(el, '.d3', `${p3(hdg)}°T${magTxt}`);
     put(el, '.d4', String(Math.max(1, Math.round(mins))));
-    put(el, '.d5', r.f.e != null && r.f.e !== '' ? ` · elev ${r.f.e} ft` : '');
-    put(el, '.d6', ff(r.f) ? ` · ${ff(r.f)} MHz` : '');
+    put(el, '.d5', (r.f.e != null && r.f.e !== '' ? ` · elev ${r.f.e} ft` : '') + (r.f.ppr ? ' · PPR' : ''));
+    put(el, '.d6', frsLine(r.f));
     put(el, '.gobtn', sel ? 'Going here: tap to keep' : 'Go to ' + (r.f.id || r.f.n));
   });
   list.querySelector('[data-foot]').textContent = w
@@ -308,9 +323,42 @@ function saveFields() {
   catch (e) { return false; }
 }
 
+function snapshotForUndo(label) {
+  try { localStorage.setItem(UNDO_KEY, JSON.stringify({ at: Date.now(), label, fields: FIELDS, freqs: FREQS, datasets: DATASETS })); }
+  catch (e) { try { localStorage.removeItem(UNDO_KEY); } catch (e2) {} }
+}
+function undoImport() {
+  try {
+    const u = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null');
+    if (!u) return;
+    FIELDS = u.fields || []; FREQS = u.freqs || {}; DATASETS = u.datasets || {};
+    saveFields(); saveFreqs(); saveDatasets(); localStorage.removeItem(UNDO_KEY);
+    fieldInfo('Last import undone.');
+  } catch (e) { fieldInfo('Nothing to undo.'); }
+}
+// age and validity of a loaded dataset (AIRAC cycles run 28 days)
+function dsStatus(d) {
+  const now = Date.now(), DAY = 86400000;
+  const to = Date.parse(d.to), from = Date.parse(d.from);
+  if (!isNaN(to) && now > to + DAY) return { warn: true, txt: 'EXPIRED: get an updated file' };
+  if (!isNaN(from) && now - from > 28 * DAY) return { warn: true, txt: `older than 28 days (one AIRAC cycle): check for an update` };
+  return { warn: false, txt: !isNaN(from) || !isNaN(to) ? 'in date' : 'no validity dates in file' };
+}
+function renderDatasets() {
+  const el = $('dsList'); if (!el) return;
+  const names = Object.keys(DATASETS);
+  el.innerHTML = names.map(n => {
+    const d = DATASETS[n], st = dsStatus(d);
+    return `<div class="dsl${st.warn ? ' warn' : ''}"><b>${esc(n)}</b> · ${d.count} airfields${d.airac ? ' · AIRAC ' + esc(d.airac) : ''}${d.from ? ' · from ' + esc(d.from) : ''}${d.to ? ' to ' + esc(d.to) : ''} · ${esc(st.txt)}${d.source ? '<br>source: ' + esc(d.source) : ''}</div>`;
+  }).join('');
+  let has = false; try { has = !!localStorage.getItem(UNDO_KEY); } catch (e) {}
+  $('fUndo').style.display = has ? '' : 'none';
+}
+
 function fieldInfo(msg) {
   $('fCount').textContent = `${FIELDS.length} airfield${FIELDS.length === 1 ? '' : 's'} stored on this device`;
   if (msg != null) $('fMsg').textContent = msg;
+  renderDatasets();
   renderFieldList();
 }
 
@@ -329,9 +377,32 @@ function parseCSV(t) {
   return rows;
 }
 
+// gps-fail-airfields/1: {"schema","dataset","source","airac_cycle","valid_from","valid_to","fields":[{id,name,lat,lon,elev_ft,category,runways,freq:[{type,mhz}],ppr,notes}]}
+function parseDatasetJSON(o) {
+  if (!o || !Array.isArray(o.fields)) throw new Error('No "fields" list found in this dataset file');
+  if (o.template === true || /template/i.test(String(o.dataset || ''))) throw new Error('This file is a template: fill it in, remove "template": true and rename the dataset');
+  const meta = { name: String(o.dataset || 'dataset').trim().slice(0, 40) || 'dataset', source: String(o.source || ''), airac: String(o.airac_cycle || ''), from: String(o.valid_from || ''), to: String(o.valid_to || '') };
+  const out = []; let total = 0, bad = 0;
+  for (const f of o.fields) {
+    total++;
+    const lat = parseFloat(f.lat), lon = parseFloat(f.lon);
+    if (isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) { bad++; continue; }
+    const frs = [];
+    for (const q of (Array.isArray(f.freq) ? f.freq : [])) {
+      const m = String(q.mhz == null ? '' : q.mhz).trim();
+      if (okMhz(m)) frs.push({ t: String(q.type || '').toUpperCase().slice(0, 6), f: m }); else bad++;
+    }
+    out.push({ n: f.name || f.id || 'Airfield', id: String(f.id || '').toUpperCase(), lat, lon,
+      e: f.elev_ft != null ? f.elev_ft : '', fr: primaryFreq(frs), frs: sortFreqs(frs), cat: String(f.category || '').toLowerCase(), ppr: !!f.ppr,
+      rw: Array.isArray(f.runways) ? f.runways : [], nt: String(f.notes || ''), ds: meta.name });
+  }
+  return { out, total, meta, bad };
+}
+
 function parseFieldText(text, countries) {
   const out = []; let total = 0;
   const t = text.trim();
+  if (t[0] === '{') return parseDatasetJSON(JSON.parse(t));
   if (t[0] === '[') {
     const arr = JSON.parse(t);
     for (const o of arr) {
@@ -350,6 +421,11 @@ function parseFieldText(text, countries) {
   if (iLat < 0 || iLon < 0) throw new Error('Could not find latitude/longitude columns');
   const iName = find(['name']), iElev = find(['elevation_ft', 'elev_ft', 'elev', 'elevation']);
   const iType = find(['type']), iCty = find(['iso_country', 'country']), iFreq = find(['frequency', 'freq', 'frequency_mhz']), iIdent = find(['ident']);
+  // optional curated columns: twr, app, radar, afis, ag, ctaf, info, category, ppr, notes, dataset, airac, valid_from, valid_to
+  const fcols = [['TWR', ['twr']], ['APP', ['app', 'approach']], ['RAD', ['radar']], ['AFIS', ['afis']], ['A/G', ['ag', 'a/g']], ['CTAF', ['ctaf']], ['INFO', ['info']]]
+    .map(([ty, ns]) => [ty, find(ns)]).filter(x => x[1] >= 0);
+  const iCat = find(['category']), iPpr = find(['ppr']), iNote = find(['notes', 'note']), iDs = find(['dataset']);
+  let meta = null, bad = 0;
   const idCols = ['icao_code', 'gps_code', 'local_code', 'icao', 'id', 'code', 'ident'].map(n => h.indexOf(n)).filter(i => i >= 0);
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
@@ -360,9 +436,20 @@ function parseFieldText(text, countries) {
     if (iType >= 0) { const ty = (row[iType] || '').toLowerCase(); if (ty === 'heliport' || ty === 'closed' || ty === 'balloonport' || ty === 'seaplane_base') continue; }
     if (countries.length && iCty >= 0 && !countries.includes((row[iCty] || '').toUpperCase())) continue;
     let id = ''; for (const i of idCols) { if (row[i] && row[i].trim()) { id = row[i].trim(); break; } }
-    out.push({ n: iName >= 0 ? row[iName] : (id || 'Airfield'), id, lat, lon, e: iElev >= 0 ? row[iElev] : '', fr: iFreq >= 0 ? (row[iFreq] || '').trim() : '', ix: iIdent >= 0 ? (row[iIdent] || '').trim() : '' });
+    if (iDs >= 0 && (row[iDs] || '').trim()) {
+      if (!meta) { const g = n => { const i = find([n]); return i >= 0 ? (row[i] || '').trim() : ''; }; meta = { name: row[iDs].trim().slice(0, 40), source: '', airac: g('airac') || g('airac_cycle'), from: g('valid_from'), to: g('valid_to') }; }
+    }
+    const frs = [];
+    for (const [ty, i] of fcols) { const m = (row[i] || '').trim(); if (m) { if (okMhz(m)) frs.push({ t: ty, f: m }); else bad++; } }
+    const fld = { n: iName >= 0 ? row[iName] : (id || 'Airfield'), id, lat, lon, e: iElev >= 0 ? row[iElev] : '', fr: iFreq >= 0 ? (row[iFreq] || '').trim() : '', ix: iIdent >= 0 ? (row[iIdent] || '').trim() : '' };
+    if (frs.length) { fld.frs = sortFreqs(frs); fld.fr = primaryFreq(frs); }
+    if (iCat >= 0) fld.cat = (row[iCat] || '').trim().toLowerCase();
+    if (iPpr >= 0) fld.ppr = /^(1|y|yes|true)$/i.test((row[iPpr] || '').trim());
+    if (iNote >= 0) fld.nt = (row[iNote] || '').trim();
+    if (meta) fld.ds = meta.name;
+    out.push(fld);
   }
-  return { out, total };
+  return { out, total, meta, bad };
 }
 
 function importFreqs(text) {
@@ -389,12 +476,31 @@ async function importFile(file) {
     const head = text.slice(0, 400).toLowerCase();
     if (head.includes('airport_ident') && head.includes('frequency_mhz')) { importFreqs(text); return; }
     const countries = $('fCountry').value.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
-    const { out, total } = parseFieldText(text, countries);
+    const { out, total, meta, bad } = parseFieldText(text, countries);
     if (!out.length) { fieldInfo(`No usable airfields found in ${total} rows. Check the country filter and file format.`); return; }
-    FIELDS = FIELDS.filter(f => f.m).concat(out);
+    snapshotForUndo(file.name);
+    // precedence: airfields you added or edited (m) beat curated datasets (ds), which beat plain imports
+    const idOf = f => String(f.id || '').toUpperCase();
+    const mine = new Set(FIELDS.filter(f => f.m && f.id).map(idOf));
+    const curated = new Set(FIELDS.filter(f => f.ds && f.id).map(idOf));
+    let incoming = out.filter(f => !f.id || !mine.has(idOf(f)));
+    let skipped = out.length - incoming.length;
+    if (meta) {
+      const ids = new Set(incoming.map(idOf).filter(Boolean));
+      FIELDS = FIELDS.filter(f => f.m || (f.ds !== meta.name && !(f.id && ids.has(idOf(f))))).concat(incoming);
+      DATASETS[meta.name] = { source: meta.source, airac: meta.airac, from: meta.from, to: meta.to, count: incoming.length, imported: Date.now() };
+      saveDatasets();
+    } else {
+      incoming = incoming.filter(f => !f.id || !curated.has(idOf(f)));
+      skipped = out.length - incoming.length;
+      FIELDS = FIELDS.filter(f => f.m || f.ds).concat(incoming);
+    }
     const ok = saveFields();
-    fieldInfo(ok ? `Imported ${out.length} airfields (from ${total} rows).` :
-      `Imported ${out.length} airfields but this browser would not store them. Try a narrower country filter.`);
+    const what = meta ? `dataset "${meta.name}": ` : '';
+    fieldInfo((ok ? `Imported ${what}${incoming.length} airfields (from ${total} rows).` :
+      `Imported ${what}${incoming.length} airfields but this browser would not store them. Try a narrower country filter.`) +
+      (skipped ? ` ${skipped} left out because you (or a curated dataset) already have them.` : '') +
+      (bad ? ` ${bad} invalid value${bad === 1 ? '' : 's'} (coordinates or frequencies) ignored.` : '') + ' "Undo last import" is available below.');
   } catch (e) {
     fieldInfo('Import failed: ' + e.message);
   }
@@ -684,6 +790,7 @@ $('selPhase').addEventListener('change', e => {
   NAV.phase = NAV.override || NAV.autoPhase;
   navRender();
 });
+$('fUndo').addEventListener('click', undoImport);
 $('fileIn').addEventListener('change', e => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; });
 $('fAdd').addEventListener('click', addField);
 $('fCancel').addEventListener('click', () => { clearForm(); fieldInfo('Edit cancelled.'); });
@@ -730,7 +837,7 @@ $('mapClose').addEventListener('click', () => {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 });
 $('fClear').addEventListener('click', () => {
-  if (confirm('Delete all stored airfields?')) { FIELDS = []; saveFields(); fieldInfo('All airfields removed.'); }
+  if (confirm('Delete all stored airfields?')) { snapshotForUndo('before delete all'); FIELDS = []; DATASETS = {}; saveFields(); saveDatasets(); fieldInfo('All airfields removed. "Undo last import" can bring them back.'); }
 });
 fieldInfo('');
 navRender();
