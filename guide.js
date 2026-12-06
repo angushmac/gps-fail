@@ -19,8 +19,9 @@ const w360 = x => ((x % 360) + 360) % 360;
 const angDiff = d => ((d % 360) + 540) % 360 - 180;
 const hasVar = () => cfg.magVar != null && !isNaN(cfg.magVar);
 const toTrue = m => w360(m + (hasVar() ? cfg.magVar : 0));      // magnetic -> true (variation east positive)
-const toMagIf = tr => hasVar() ? w360(tr - cfg.magVar) : tr;     // display unit follows whether variation is set
-const unitCh = () => hasVar() ? 'M' : 'T';
+const useMag = () => cfg.hdgRef === 'M' && hasVar();             // headings shown as magnetic only if chosen in set-up AND variation is set
+const toMagIf = tr => useMag() ? w360(tr - cfg.magVar) : tr;
+const unitCh = () => useMag() ? 'M' : 'T';
 const hhmm = d => pad(d.getHours()) + ':' + pad(d.getMinutes());
 const fmtMin = m => m < 1 ? '<1 min' : m < 60 ? Math.round(m) + ' min' : Math.floor(m / 60) + 'h' + pad(Math.round(m % 60));
 const cruiseTasNow = () => tasFor('cruise', (GD.good && GD.good.alt != null ? GD.good.alt : (S.last && S.last.alt)) != null
@@ -34,7 +35,7 @@ function setTarget(f) {
   GD.target = { id: f.id || '', n: f.n, lat: f.lat, lon: f.lon, e: f.e, fr: f.fr || '', frs: f.frs || null, cat: f.cat || '' };
   saveTarget(); startCompass(); log('Going to ' + (f.id || f.n));
   renderGuide(Date.now()); navRender();
-  $('navCard').scrollIntoView({ block: 'start' });
+  if (typeof onTargetSet === 'function') onTargetSet();
 }
 function cancelTarget() { GD.target = null; saveTarget(); log('Go-to cancelled'); renderGuide(Date.now()); navRender(); }
 
@@ -295,7 +296,7 @@ function drTips(now) {
 $('tipX').addEventListener('click', hideTip);
 
 // ---------- pilot-set speed ----------
-const spdUnit = () => $('gSpdUnit').textContent.trim() === 'mph' ? 'mph' : 'kt';
+const spdUnit = () => $('stSpdUnit').textContent.trim() === 'mph' ? 'mph' : 'kt';
 const fromKt = k => spdUnit() === 'mph' ? k * MPH : k;
 const toKtU = v => spdUnit() === 'mph' ? v / MPH : v;
 function setUserSpd(kt) {
@@ -304,66 +305,87 @@ function setUserSpd(kt) {
   if (S.drNotes) S.drNotes.push(GD.userTas == null ? 'Speed back to automatic' : 'Speed set by pilot: ' + ktMph(GD.userTas));
   renderGuide(Date.now()); navRender();
 }
-function spdUi(gs) {
-  const inp = $('gSpdIn'); if (!inp) return;
-  $('gSpdAuto').style.opacity = userSpd() ? '1' : '.5';
-  if (document.activeElement !== inp) inp.value = userSpd() ? String(Math.round(fromKt(GD.userTas))) : '';
-  inp.placeholder = gs != null ? 'auto ' + Math.round(fromKt(gs)) : 'auto';
-}
 function spdStep(dir) {
-  const base = userSpd() ? GD.userTas : (parseFloat($('gSpdIn').placeholder.replace(/\D+/g, '')) ? toKtU(parseFloat($('gSpdIn').placeholder.replace(/\D+/g, ''))) : cruiseTasNow());
+  const base = userSpd() ? GD.userTas : (GD.shownGs != null ? GD.shownGs : cruiseTasNow());
   setUserSpd(toKtU(Math.round(fromKt(base) / 5) * 5 + dir * 5));
 }
-$('gSpdUp').addEventListener('click', () => spdStep(1));
-$('gSpdDn').addEventListener('click', () => spdStep(-1));
-$('gSpdAuto').addEventListener('click', () => setUserSpd(null));
-$('gSpdIn').addEventListener('change', e => { const v = parseFloat(e.target.value); setUserSpd(isFinite(v) && v > 0 ? toKtU(v) : null); });
-$('gSpdUnit').addEventListener('click', () => { $('gSpdUnit').textContent = spdUnit() === 'kt' ? 'mph' : 'kt'; try { localStorage.setItem('gpswatch.spdUnit', spdUnit()); } catch (e) {} $('gSpdIn').blur(); renderGuide(Date.now()); });
-try { const u = localStorage.getItem('gpswatch.spdUnit'); if (u === 'mph' || u === 'kt') $('gSpdUnit').textContent = u; } catch (e) {}
+$('stSpdUp').addEventListener('click', () => spdStep(1));
+$('stSpdDn').addEventListener('click', () => spdStep(-1));
+$('stSpdAuto').addEventListener('click', () => setUserSpd(null));
+$('stSpdUnit').addEventListener('click', () => { $('stSpdUnit').textContent = spdUnit() === 'kt' ? 'mph' : 'kt'; try { localStorage.setItem('gpswatch.spdUnit', spdUnit()); } catch (e) {} renderGuide(Date.now()); });
+try { const u = localStorage.getItem('gpswatch.spdUnit'); if (u === 'mph' || u === 'kt') $('stSpdUnit').textContent = u; } catch (e) {}
 
 // ---------- guidance display ----------
-function drawDial(cur, desired) {
-  const cv = $('gDial'), dpr = window.devicePixelRatio || 1, s = 150;
-  if (cv.width !== s * dpr || cv.height !== s * dpr) { cv.width = s * dpr; cv.height = s * dpr; }
-  const g = cv.getContext('2d');
-  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, s, s);
-  const c = s / 2, R = 60, base = cur == null ? 0 : cur;
-  const pt = (a, r) => [c + Math.sin(rad(a - base)) * r, c - Math.cos(rad(a - base)) * r];
-  g.fillStyle = '#0e1626'; g.beginPath(); g.arc(c, c, R + 12, 0, 2 * Math.PI); g.fill();
-  g.strokeStyle = '#2b3a58'; g.lineWidth = 2; g.beginPath(); g.arc(c, c, R, 0, 2 * Math.PI); g.stroke();
-  g.lineWidth = 1;
-  for (let a = 0; a < 360; a += 10) {
-    const big = a % 30 === 0, p1 = pt(a, R), p2 = pt(a, R - (big ? 8 : 4));
-    g.strokeStyle = big ? '#6f82a8' : '#2b3a58'; g.beginPath(); g.moveTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); g.stroke();
+// Compass rose (heading-up). cur = current heading, desired = heading to steer, trk = ground track (all in the display unit, or null).
+function drawRose(cur, desired, trk) {
+  const cv = $('rose'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d'), thumb = Math.min(w, h) < 220;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.setLineDash([]); g.clearRect(0, 0, w, h);
+  g.fillStyle = '#0e1626'; g.fillRect(0, 0, w, h);
+  const cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - (thumb ? 12 : 30), base = cur == null ? 0 : cur;
+  const pt = (a, r) => [cx + Math.sin(rad(a - base)) * r, cy - Math.cos(rad(a - base)) * r];
+  g.strokeStyle = '#2b3a58'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, R, 0, 2 * Math.PI); g.stroke();
+  const tk = R * (thumb ? .12 : .08);
+  for (let a = 0; a < 360; a += thumb ? 30 : 10) {
+    const big = a % 30 === 0, p1 = pt(a, R), p2 = pt(a, R - (big ? tk * 1.6 : tk));
+    g.strokeStyle = big ? '#6f82a8' : '#2b3a58'; g.lineWidth = 1; g.beginPath(); g.moveTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); g.stroke();
   }
-  g.font = 'bold 12px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([t, a]) => {
-    const p = pt(a, R - 17); g.fillStyle = t === 'N' ? '#ff6b6b' : '#8fa0c0'; g.fillText(t, p[0], p[1]);
+  g.font = `bold ${thumb ? 10 : 15}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  (thumb ? [['N', 0]] : [['N', 0], ['E', 90], ['S', 180], ['W', 270]]).forEach(([t, a]) => {
+    const p = pt(a, R - (thumb ? tk * 2.6 : 24)); g.fillStyle = t === 'N' ? '#ff6b6b' : '#8fa0c0'; g.fillText(t, p[0], p[1]);
   });
-  if (desired != null) {
-    const p1 = pt(desired, R + 1), pA = pt(desired - 7, R + 11), pB = pt(desired + 7, R + 11);
-    g.fillStyle = '#7CFC9A'; g.beginPath(); g.moveTo(p1[0], p1[1]); g.lineTo(pA[0], pA[1]); g.lineTo(pB[0], pB[1]); g.closePath(); g.fill();
-    const q = pt(desired, R - 26); g.strokeStyle = 'rgba(124,252,154,.8)'; g.lineWidth = 2; g.beginPath(); g.moveTo(c, c); g.lineTo(q[0], q[1]); g.stroke();
+  if (!thumb) {   // degree numbers every 30 degrees outside the ring
+    g.font = '11px system-ui,sans-serif'; g.fillStyle = '#6f82a8';
+    for (let a = 30; a < 360; a += 30) { if (a % 90 === 0) continue; const p = pt(a, R + 14); g.fillText(String(a / 10), p[0], p[1]); }
   }
-  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(c, c - 12); g.lineTo(c + 8, c + 10); g.lineTo(c, c + 5); g.lineTo(c - 8, c + 10); g.closePath(); g.fill();
+  if (trk != null) {   // ground track marker (diamond)
+    const p = pt(trk, R + (thumb ? 0 : 1)), d = thumb ? 5 : 8;
+    g.fillStyle = '#4dd0ff'; g.beginPath(); g.moveTo(p[0], p[1] - d); g.lineTo(p[0] + d * .7, p[1]); g.lineTo(p[0], p[1] + d); g.lineTo(p[0] - d * .7, p[1]); g.closePath(); g.fill();
+  }
+  if (desired != null) {
+    const p1 = pt(desired, R + 1), pA = pt(desired - 7, R + (thumb ? 8 : 15)), pB = pt(desired + 7, R + (thumb ? 8 : 15));
+    g.fillStyle = '#7CFC9A'; g.beginPath(); g.moveTo(p1[0], p1[1]); g.lineTo(pA[0], pA[1]); g.lineTo(pB[0], pB[1]); g.closePath(); g.fill();
+    const q = pt(desired, R - tk * 3); g.strokeStyle = 'rgba(124,252,154,.85)'; g.lineWidth = thumb ? 2 : 3; g.beginPath(); g.moveTo(cx, cy); g.lineTo(q[0], q[1]); g.stroke();
+  }
+  const ac = thumb ? .6 : 1.4;
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(cx, cy - 12 * ac); g.lineTo(cx + 8 * ac, cy + 10 * ac); g.lineTo(cx, cy + 5 * ac); g.lineTo(cx - 8 * ac, cy + 10 * ac); g.closePath(); g.fill();
   g.fillStyle = cur == null ? '#555' : '#fff';   // lubber mark at top
-  g.beginPath(); g.moveTo(c, c - R - 13); g.lineTo(c + 5, c - R - 22); g.lineTo(c - 5, c - R - 22); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(cx, cy - R - 2); g.lineTo(cx + 6, cy - R - (thumb ? 9 : 14)); g.lineTo(cx - 6, cy - R - (thumb ? 9 : 14)); g.closePath(); g.fill();
+  if (thumb) return;
+  g.font = 'bold 15px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = cur == null ? '#8fa0c0' : '#fff';
+  g.fillText(cur == null ? 'NO HEADING' : 'HDG ' + p3(cur) + '°' + unitCh(), 8, 6);
+  g.textAlign = 'right'; g.font = '11px system-ui,sans-serif'; g.fillStyle = '#6f82a8'; g.fillText('HEADING UP', w - 8, 8);
+  // wind triangle floats to the least busy part of the rose (away from heading, steer bug, north and track)
+  const bw = 132, bh = 124, busy = [0];
+  if (desired != null) busy.push(desired - base);
+  busy.push(-base); if (trk != null) busy.push(trk - base);
+  const cands = [180, 225, 135, 90, 270];
+  let best = 180, bs = -1;
+  for (const a of cands) {
+    if (a === 135 && !GD.thumbIsMap) { /* free */ }
+    if (a === 135 && GD.thumbIsMap) continue;
+    let md = 360; for (const b of busy) md = Math.min(md, Math.abs(angDiff(a - b)));
+    if (a === GD.windAt) md += 15;
+    if (md > bs) { bs = md; best = a; }
+  }
+  GD.windAt = best;
+  const rr = R * .5, bx = Math.max(4, Math.min(w - bw - 4, cx + Math.sin(rad(best)) * rr - bw / 2)), by = Math.max(24, Math.min(h - bh - 4, cy - Math.cos(rad(best)) * rr - bh / 2));
+  g.fillStyle = 'rgba(10,16,30,.7)'; g.fillRect(bx, by, bw, bh);
+  drawWindInset(g, bx, by, bw, bh);
 }
 
 function renderGuide(now) {
   GD.lastRender = now;
-  const card = $('navCard'), t = GD.target;
-  $('mapTrack').style.display = t ? '' : 'none';
-  if (!t) { card.style.display = 'none'; return; }
-  card.style.display = 'block';
-  $('gTitle').textContent = (t.id ? t.id + ' · ' : '') + t.n + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '') + frsLine(t);
-  $('gMode').value = cfg.drMode || 'cruise';
-  const l = S.last, dr = GD.dr, ok = compassOk(now);
+  const t = GD.target, l = S.last, dr = GD.dr, ok = compassOk(now), m = measured(now);
   const measuredMode = speedMeasured();
+  $('destBar').classList.toggle('none', !t);
+  $('gTitle').textContent = t ? (t.id ? t.id + ' · ' : '') + t.n + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '') + frsLine(t) : 'No destination chosen: tap to choose';
+  $('gMode').value = cfg.drMode || 'cruise';
   const pos = dr ? { lat: dr.lat, lon: dr.lon } : (l ? { lat: l.lat, lon: l.lon } : null);
   const u = unitCh();
 
-  // compass line
   let comp;
   if (GD.comp.h == null) comp = 'Compass: no data yet (tap Enable compass; iPhones ask permission)';
   else if (!GD.comp.flat) comp = 'Compass: keep the phone FLAT, top pointing forward';
@@ -372,63 +394,79 @@ function renderGuide(now) {
   $('gComp').textContent = 'Enable compass';
   $('gComp').style.display = GD.comp.h != null ? 'none' : '';
 
-  if (!pos) {
-    $('gSteer').textContent = '–'; $('gTurn').textContent = 'Waiting for a position: press Start.'; $('gTurn').style.color = '';
-    $('gNow').textContent = comp; ['gDist', 'gTime', 'gGs'].forEach(i => { $(i).textContent = '–'; }); $('gEta').textContent = ''; $('gSrc').textContent = '–';
-    drawDial(null, null); return;
-  }
-  const r = distBrg(pos.lat, pos.lon, t.lat, t.lon);
-  const w = NAV.wind, tas = tasNow(), m = measured(now);
-  let steerT = null, gs = null, bad = '';
-  if (measuredMode) {
-    steerT = r.brg;
-    gs = dr ? (dr.v ? dr.v.gs : (GD.frozen && GD.frozen.gs)) : (m ? m.gs : (l && l.spd != null ? l.spd * KT : null));
-  } else {
-    const st = steer(r.brg, tas, w);
-    if (st) { steerT = st.hdg; gs = st.gs; } else bad = 'Wind is too strong to hold this course at cruise speed.';
-  }
-  // current heading (true), and what we compare against
-  let cur = null, curSrc = '', desired = steerT;
-  if (ok) { cur = w360(toTrue(GD.comp.h) + (measuredMode ? GD.cOffT : GD.cOffH)); curSrc = 'phone compass'; }
-  else if (!dr && m) { cur = m.trk; curSrc = 'GPS track'; desired = r.brg; }
+  // ----- always-visible strip: speed, track, altitude -----
+  const gpsGs = m ? m.gs : (l && l.spd != null ? l.spd * KT : null);
+  const gpsTrk = l && l.hdg != null && !isNaN(l.hdg) && l.spd * KT > 5 ? l.hdg : (m ? m.trk : null);
+  const drGs = dr ? (dr.v ? dr.v.gs : (GD.frozen && GD.frozen.gs)) : null;
+  const trkNow = dr ? (dr.v ? dr.v.trk : null) : gpsTrk;
+  $('tTrk').classList.toggle('x', !!dr);
+  $('stTrkLbl').textContent = dr ? (ok ? 'Track · compass' : 'Track · last known') : 'Track · GPS';
+  $('stTrk').innerHTML = trkNow != null ? `${p3(toMagIf(trkNow))}°<small>${u}</small>` : '–';
+  const altFt = l && l.alt != null ? Math.round(l.alt * FT + (cfg.altOff || 0)) : null;
+  $('stAlt').textContent = altFt != null ? String(altFt) : '–';
+  $('stAltNote').textContent = cfg.altOff ? `takeoff corr ${cfg.altOff > 0 ? '+' : ''}${Math.round(cfg.altOff)} ft ` : '';
 
-  $('gSteer').textContent = steerT == null ? '–' : `${measuredMode ? 'TRACK' : 'STEER'} ${p3(toMagIf(steerT))}°${u}`;
+  // ----- destination figures -----
+  let steerT = null, gs = null, bad = '', r = null, cur = null, curSrc = '', desired = null;
+  if (t && pos) {
+    r = distBrg(pos.lat, pos.lon, t.lat, t.lon);
+    const w = NAV.wind, tas = tasNow();
+    if (measuredMode) { steerT = r.brg; gs = dr ? drGs : gpsGs; }
+    else { const st = steer(r.brg, tas, w); if (st) { steerT = st.hdg; gs = st.gs; } else bad = 'Wind is too strong to hold this course at cruise speed.'; }
+    desired = steerT;
+  }
+  if (ok) { cur = w360(toTrue(GD.comp.h) + (measuredMode ? GD.cOffT : GD.cOffH)); curSrc = 'phone compass'; }
+  else if (!dr && m) { cur = m.trk; curSrc = 'GPS track'; if (r) desired = r.brg; }
+
+  $('stSteerLbl').textContent = 'Steer · ' + (useMag() ? 'magnetic' : 'true') + (measuredMode ? ' (track)' : '');
+  $('gSteer').innerHTML = steerT == null ? '–' : `${p3(toMagIf(steerT))}°<small>${u}</small>`;
   let turn = '', col = '';
-  if (bad) { turn = bad; col = '#ff9a5c'; }
+  if (!t) turn = '';
+  else if (!pos) turn = 'Waiting for a position: press Start.';
+  else if (bad) { turn = bad; col = '#ff9a5c'; }
   else if (r.nm < 0.4) { turn = 'ARRIVING: look for the field'; col = '#7CFC9A'; }
   else if (cur != null && desired != null) {
     const dlt = angDiff(desired - cur);
     if (Math.abs(dlt) <= 3) { turn = 'ON COURSE'; col = '#7CFC9A'; }
     else { turn = (dlt > 0 ? 'TURN RIGHT ' : 'TURN LEFT ') + Math.abs(Math.round(dlt)) + '°'; col = Math.abs(dlt) > 15 ? '#ff9a5c' : '#ffd166'; }
-  } else if (dr) { turn = 'No compass: turn guidance unavailable. Fly the heading above.'; col = '#ff9a5c'; }
+  } else if (dr) { turn = 'No compass: fly the heading above.'; col = '#ff9a5c'; }
   $('gTurn').textContent = turn; $('gTurn').style.color = col;
   $('gNow').textContent = (cur != null ? `Now ${p3(toMagIf(cur))}°${u} (${curSrc}). ` : '') + comp;
 
-  $('gDist').textContent = r.nm.toFixed(1);
-  // closing speed along the actual direction of travel: negative once the airfield is behind us
-  let cs = gs, behind = false;
-  const trvl = dr && dr.v ? { gs: dr.v.gs, trk: dr.v.trk } : (m ? { gs: m.gs, trk: m.trk } : null);
-  if (trvl && trvl.gs > 5 && trvl.trk != null) { cs = trvl.gs * Math.cos(rad(angDiff(r.brg - trvl.trk))); behind = cs < 0; }
-  if (cs != null && Math.abs(cs) > 5) {
-    const mins = r.nm / cs * 60;
-    $('gTime').textContent = behind ? '−' + fmtMin(-mins).replace('<1', '1') : fmtMin(mins);
-    $('gEta').textContent = behind ? 'Airfield is behind you' : 'ETA ' + hhmm(new Date(now + mins * 60000));
-  } else { $('gTime').textContent = '–'; $('gEta').textContent = behind ? 'Airfield is abeam' : ''; }
-  $('gGs').textContent = gs != null ? Math.round(gs) : '–';
-  $('gGsNote').textContent = gs != null ? `${Math.round(gs * MPH)} mph · ${userSpd() ? 'set by you' + (w ? ' (airspeed + wind)' : '') : measuredMode ? (dr ? 'last measured GPS speed' : 'measured GPS speed') : 'stored cruise + wind'}` : '';
-  spdUi(gs);
-  $('gSrc').textContent = dr ? `DR ${ageStr((now - dr.t0) / 1000)}` : 'GPS';
+  if (r) {
+    $('gDist').textContent = r.nm.toFixed(1);
+    let cs = gs, behind = false;
+    const trvl = dr && dr.v ? { gs: dr.v.gs, trk: dr.v.trk } : (m ? { gs: m.gs, trk: m.trk } : null);
+    if (trvl && trvl.gs > 5 && trvl.trk != null) { cs = trvl.gs * Math.cos(rad(angDiff(r.brg - trvl.trk))); behind = cs < 0; }
+    if (cs != null && Math.abs(cs) > 5) {
+      const mins = r.nm / cs * 60;
+      $('gTime').textContent = behind ? '−' + fmtMin(-mins).replace('<1', '1') : fmtMin(mins);
+      $('gEta').textContent = behind ? 'Airfield is behind you' : 'ETA ' + hhmm(new Date(now + mins * 60000));
+    } else { $('gTime').textContent = '–'; $('gEta').textContent = behind ? 'Airfield is abeam' : ''; }
+    $('gSrc').textContent = dr ? `DR ${ageStr((now - dr.t0) / 1000)}` : 'GPS';
+  } else { $('gDist').textContent = '–'; $('gTime').textContent = '–'; $('gEta').textContent = ''; $('gSrc').textContent = ''; }
+
+  // speed tile: GPS speed normally; ASSUMED speed (adjustable) once dead reckoning
+  const shown = dr ? (t && gs != null ? gs : drGs) : gpsGs;
+  GD.shownGs = dr ? shown : null;
+  $('tSpd').classList.toggle('asm', !!dr);
+  $('stSpdLbl').textContent = dr ? 'Assumed speed' : 'GPS speed';
+  $('stSpdLbl').className = 'tl' + (dr ? ' warn' : '');
+  $('gGs').textContent = shown != null ? String(Math.round(fromKt(shown))) : '–';
+  $('stSpdAuto').style.display = dr && userSpd() ? '' : 'none';
+  $('gGsNote').textContent = dr ? (userSpd() ? 'set by you' : measuredMode ? 'last measured' : 'cruise + wind') : '';
 
   const notes = [];
   if (dr) notes.push(drEstimate().note);
-  if (!hasVar()) notes.push('Magnetic variation is not set (Alert settings): headings are shown as TRUE and the compass is treated as true. Set it for magnetic headings.');
+  if (cfg.hdgRef === 'M' && !hasVar()) notes.push('Magnetic headings chosen but variation is not set: showing TRUE.');
+  if (!hasVar()) notes.push('Magnetic variation is not set: the compass is treated as true.');
   if (ok && GD.offN < 10 && !dr) notes.push('Learning how the phone compass compares with GPS: keep flying straight and level for a minute.');
   else if (ok && GD.offN >= 10) notes.push(`Compass offset learned from GPS: ${GD.cOffH >= 0 ? '+' : ''}${Math.round(measuredMode ? GD.cOffT : GD.cOffH)}°.`);
-  if (!measuredMode && !w) notes.push('No wind estimate yet: assuming calm.');
+  if (!measuredMode && !NAV.wind) notes.push('No wind estimate yet: assuming calm.');
   if (S.sim && S.truth && pos) notes.push(`TEST: real GPS is ${distBrg(pos.lat, pos.lon, S.truth.lat, S.truth.lon).nm.toFixed(2)} nm from the position used here.`);
   notes.push('Advisory only: cross-check with the aircraft compass and your charts. A phone compass in an aircraft can be disturbed by metal, engine and electrics.');
   $('gNote').innerHTML = notes.map(n => '<div>' + esc(n) + '</div>').join('');
-  drawDial(cur == null ? null : toMagIf(cur), desired == null ? null : toMagIf(desired));
+  drawRose(cur == null ? null : toMagIf(cur), desired == null ? null : toMagIf(desired), trkNow == null ? null : toMagIf(trkNow));
 }
 
 // ---------- wiring ----------
@@ -436,15 +474,11 @@ $('divList').addEventListener('click', e => {
   const b = e.target.closest('.dv[data-key]');
   if (!b) return;
   const f = FIELDS.find(x => (x.lat + ',' + x.lon) === b.dataset.key);
-  if (f) setTarget(f);
+  if (!f) return;
+  if (GD.target && GD.target.lat === f.lat && GD.target.lon === f.lon) { if (typeof closeChooser === 'function') closeChooser(); }
+  else setTarget(f);
 });
 $('gCancel').addEventListener('click', cancelTarget);
-$('mapTrack').addEventListener('click', () => $('navCard').scrollIntoView({ behavior: 'smooth', block: 'start' }));
-$('gMap').addEventListener('click', () => {
-  const was = NAV.showDiv || (S.running && S.level >= 2 && !NAV.closed);
-  NAV.showDiv = true; NAV.closed = false; NAV.keepRange = true; navRender();
-  if (was) $('divCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-});
 // tap an airfield symbol or label on the map to go there
 $('divMap').addEventListener('click', e => {
   const rc = $('divMap').getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
@@ -461,6 +495,7 @@ $('gComp').addEventListener('click', startCompass);
 $('gMode').addEventListener('change', e => { cfg.drMode = e.target.value; saveCfg(); renderGuide(Date.now()); });
 $('btnStart').addEventListener('click', startCompass);
 $('btnSim').addEventListener('click', () => {
+  if (!S.simAllowed) { showMsg('Simulated failures are disallowed for this flight.'); return; }
   if (!S.running && !S.sim) { showMsg('Press Start first, then simulate a GPS loss.'); return; }
   if (!S.sim && !confirm('Start a TEST? Real GPS fixes will be ignored until you press END simulation.')) return;
   if (S.sim && GD.dr && S.truth) {   // ending a simulation: report how far the estimate had drifted

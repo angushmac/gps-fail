@@ -81,7 +81,7 @@
   .tk .tn{font-weight:600;word-break:break-word}
   .tk .td{font-size:13px;color:var(--dim)}
   .tk .tb{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
-  #divMap{width:100%;height:auto;aspect-ratio:1/1;max-height:640px;display:none;border-radius:10px;margin:6px 0}
+  #divMap{display:block}
   input[type=search]{padding:7px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font:inherit;width:100%}
   .dv.sel{border-left:4px solid #4dd0ff;padding-left:8px}
   .dv .tb{display:flex;margin-top:4px}
@@ -118,11 +118,6 @@
   #freqBar.dim .fv{font-size:24px;line-height:1.1}
   #freqBar.dim .fl{font-size:11px}
   #freqBar.dim .fs{display:none}
-  body.flying .setup{display:none}
-  body.flying.showSetup .setup{display:block}
-  body.flying #preCard{display:none}
-  #btnSetup{display:none}
-  body.flying #btnSetup{display:block}
   #preCard ul{list-style:none;margin:0;padding:0}
   #preCard li{display:flex;gap:8px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px;cursor:pointer}
   #preCard li:last-child{border-bottom:none}
@@ -201,121 +196,121 @@
   .wh{margin-bottom:4px}
   .wrow{margin-top:4px}
   #navCard{scroll-margin-top:84px}
+
+  /* ===== v5.7a: views ===== */
+  .view{display:none}
+  body.v-setup #vSetup,body.v-fly #vFly,body.v-post #vPost{display:block}
+  body.v-fly header{display:none}
+  body.v-fly,body.v-post{padding-top:max(6px,env(safe-area-inset-top))}
+  #status{display:grid;grid-template-columns:92px 1fr 66px;gap:8px;align-items:center;padding:6px 8px;text-align:center;min-height:62px}
+  #status canvas#chart{width:92px;height:46px;border-radius:8px;background:rgba(0,0,0,.30)}
+  #status .mid{min-width:0}
+  #status .big{font-size:23px;line-height:1.1}
+  #status .sub{font-size:14px;min-height:0;margin-top:0;line-height:1.2}
+  #sCnt{font-size:12px;opacity:.9;font-variant-numeric:tabular-nums;margin-top:1px}
+  #btnCallJump{position:static;transform:none;width:66px;padding:8px 0;font-size:13px;margin:0}
+  #testBar{display:none;background:#7a1f1f;border:2px solid #ff8a8a;border-radius:10px;padding:8px;text-align:center;font-weight:800;margin:6px 0;cursor:pointer}
+  /* flight view */
+  #stage{position:relative;width:100%;height:min(calc(100vw - 24px),37vh);min-height:230px;margin:6px 0}
+  .pane{position:absolute;background:#0e1626;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+  .pane canvas{width:100%!important;height:100%!important;display:block}
+  #stage.roseMain #paneRose,#stage.mapMain #paneMap{inset:0;z-index:1}
+  #stage.roseMain #paneMap,#stage.mapMain #paneRose{right:6px;bottom:6px;width:112px;height:112px;z-index:5;border:2px solid #4dd0ff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.6)}
+  #stage .thumbHint{display:none}
+  #stage.roseMain #paneMap .mapctl,#stage.mapMain #paneRose .mapctl{display:none}
+  .mapctl{position:absolute;left:6px;bottom:6px;display:flex;gap:6px;align-items:center;z-index:3}
+  .mapctl button{flex:none;width:46px;height:40px;padding:0;font-size:22px;background:rgba(19,28,46,.9);border:1px solid var(--line)}
+  .mapctl #mapRng{background:rgba(19,28,46,.9);border-radius:8px;padding:6px 8px;font-size:13px;min-width:0}
+  #destBar{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 10px;margin:6px 0;cursor:pointer}
+  #destBar #gTitle{flex:1;font-weight:700;font-size:15px;line-height:1.25}
+  #destBar.none #gTitle{color:var(--dim);font-weight:600}
+  #destBar #gComp{flex:none;width:auto;padding:6px 10px;font-size:13px;margin:0}
+  #strip{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
+  #strip .t{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px 10px 5px;min-height:56px}
+  #strip .tl{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
+  #strip .tl.warn{color:#ffd166}
+  #strip .tv{font-size:27px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+  #strip .tv small{font-size:13px;color:var(--dim);font-weight:600}
+  #strip .tn{font-size:12px;color:var(--dim);line-height:1.2;min-height:14px}
+  #tSpd .tv{display:flex;align-items:center;justify-content:space-between;gap:4px}
+  #tSpd .tv button{width:54px;height:44px;padding:0;font-size:21px;flex:none}
+  #tSpd .tv .val{flex:1;display:flex;align-items:baseline;justify-content:center;gap:3px;white-space:nowrap}
+  #tSpd:not(.asm) #stSpdDn,#tSpd:not(.asm) #stSpdUp{visibility:hidden}
+  #stSpdUnit{background:none;border:none;color:var(--dim);font-size:12px;font-weight:700;padding:2px 4px;flex:none;width:auto}
+  #stSpdAuto{background:none;border:none;color:#4dd0ff;font-size:12px;font-weight:700;padding:0 4px;width:auto;flex:none;display:none}
+  #gTurn{font-size:14px;font-weight:800;line-height:1.2}
+  #stAltSet{width:auto;padding:2px 8px;font-size:12px;margin-top:2px;display:none}
+  #radioBar{margin:6px 0}
+  #radioToggle{width:100%;text-align:left;display:flex;justify-content:space-between;background:#c62828;border:2px solid #fff;padding:10px 12px;font-size:17px}
+  #radioToggle.fld{background:#2e8b2a}
+  #radioBody{display:none;margin-top:6px}
+  #radioBar.open #radioBody{display:block}
+  #radioBody #callDet>summary{display:none}
+  #radioBody #callDet{border:none;padding:0;background:none;margin:0}
+  #flyBtns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:6px 0}
+  #flyBtns button{padding:13px 4px;font-size:16px}
+  #moreDet .m,#moreDet .card{margin-top:8px}
+  #moreDet .grid{margin:6px 0}
+  #legacy{display:none}
+  /* chooser (view e) */
+  #vChoose{display:none;position:fixed;left:50%;transform:translateX(-50%);width:100%;max-width:640px;top:var(--sbh,96px);bottom:0;z-index:45;background:var(--bg);overflow:auto;padding:8px 12px max(16px,env(safe-area-inset-bottom));border-top:2px solid #4dd0ff}
+  body.chooser #vChoose{display:block}
+  #vChoose h2{font-size:18px;margin:4px 0;color:var(--txt);text-transform:none;letter-spacing:0}
+  #chWarn{background:#2a0f0f;border:2px solid #e5484d;border-radius:10px;padding:8px 10px;font-weight:700;margin:6px 0;display:none}
+  #chBtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+  #chBtns button.primary{grid-column:1/-1;background:#2e8b2a;padding:16px;font-size:19px}
+  /* menu sheet */
+  #menu{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:640px;z-index:80;background:#10192b;border-top:3px solid #4dd0ff;padding:12px 12px max(16px,env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.7)}
+  #menu button{width:100%;margin:5px 0;display:block}
+  #menu .note{margin:6px 0}
+  /* setup view */
+  .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
+  .seg button{padding:12px 6px;background:var(--bg);border:2px solid var(--line);color:var(--dim)}
+  .seg button.on{background:#12506b;border-color:#4dd0ff;color:#fff}
+  .seg button:disabled{opacity:.35}
+  .opt{margin:10px 0}
+  .opt>b{display:block;font-size:14px}
+  #optCard input[type=number]{width:100%;padding:10px;font-size:18px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font-family:inherit}
+  #optCard select{width:100%;margin:6px 0}
+  #bigStart{width:100%;padding:20px;font-size:22px;background:#1f8a4c;margin:10px 0}
+  #postSum{font-size:15px;line-height:1.5}
 </style>
 </head>
-<body>
+<body class="v-setup">
 <header>
-  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7 (branch)</small></h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7a (branch)</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
-<div id="status"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start (below the wind panel) to begin</div>
-  <button id="btnCallJump" aria-label="Radio call read-out">RADIO</button></div>
+<div id="status"><canvas id="chart" aria-label="Accuracy over the last 5 minutes"></canvas>
+  <div class="mid"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start to begin</div><div id="sCnt"></div></div>
+  <button id="btnCallJump" aria-label="Radio and diversion">RADIO</button></div>
+<div id="testBar">TEST: simulated GPS failure (tap to end)</div>
 <div id="msg"></div>
 
-<div class="card" id="preCard"><h2>Pre-flight check</h2><ul id="preList"></ul><div class="note">Amber items are worth a look before flying. Tap one to open the relevant section.</div></div>
-<button id="sugg" style="display:none"></button>
+<!-- ================= A. SETUP ================= -->
+<div id="vSetup" class="view">
+  <div class="card" id="preCard"><h2>Pre-flight check</h2><ul id="preList"></ul><div class="note">Amber items are worth a look before flying. Tap one to open the relevant section.</div></div>
 
-<div class="card" id="navCard" style="display:none">
-  <div class="gh"><h2 style="margin:0">Going to</h2><span style="display:flex;gap:6px"><button id="gMap" class="sec mini">Map</button><button id="gCancel" class="sec mini">Cancel</button></span></div>
-  <div class="gt" id="gTitle"></div>
-  <div class="gmain">
-    <div><div id="gSteer">–</div><div id="gTurn"></div><div id="gNow" class="note"></div></div>
-    <canvas id="gDial" aria-label="Heading dial"></canvas>
+  <div class="card" id="optCard"><h2>This flight</h2>
+    <div class="opt"><b>Simulated GPS failures</b>
+      <div class="seg"><button id="simOff" class="on">Disallowed</button><button id="simOn">Allowed</button></div>
+      <div class="note">Locked once you press Start. If you later need it, the menu can restart monitoring with your choices kept.</div></div>
+    <div class="opt"><b>Headings shown as</b>
+      <div class="seg"><button id="refT" class="on">True</button><button id="refM">Magnetic</button></div>
+      <label class="note">Magnetic variation (° E +, W −). Needed for Magnetic.<input type="number" data-k="magVar" step="0.1"></label>
+      <div class="note" id="refNote"></div></div>
+    <div class="opt"><b>Speed source</b>
+      <select id="gMode" aria-label="Speed source">
+        <option value="cruise">Stored cruise + wind (aircraft)</option>
+        <option value="measured">Last measured (testing, e.g. car)</option>
+      </select></div>
   </div>
-  <div class="gg">
-    <div class="m"><div class="l">Distance</div><div class="v"><span id="gDist">–</span> <small>nm</small></div></div>
-    <div class="m"><div class="l">Time to go</div><div class="v"><span id="gTime">–</span></div><div class="note" id="gEta"></div></div>
-    <div class="m"><div class="l">Speed used</div><div class="v"><span id="gGs">–</span> <small>kt</small></div><div class="note" id="gGsNote"></div></div>
-    <div class="m"><div class="l">Position from</div><div class="v" style="font-size:20px" id="gSrc">–</div></div>
-  </div>
-  <div id="gSpdRow">
-    <button id="gSpdDn" class="sec" aria-label="Slower by 5">−5</button>
-    <input id="gSpdIn" type="number" inputmode="numeric" min="5" max="250" placeholder="auto" aria-label="Set speed">
-    <button id="gSpdUp" class="sec" aria-label="Faster by 5">+5</button>
-    <button id="gSpdAuto" class="sec">Auto</button>
-    <button id="gSpdUnit" aria-label="Speed unit: tap to switch between kt and mph">kt</button>
-  </div>
-  <div class="note">Set the speed you are actually flying or driving (airspeed). It overrides the automatic speed everywhere, including the map. Auto goes back to the automatic choice.</div>
-  <select id="gMode" aria-label="Speed source" style="width:100%;margin:6px 0">
-    <option value="cruise">Speed: stored cruise + wind (aircraft)</option>
-    <option value="measured">Speed: last measured (testing, e.g. car)</option>
-  </select>
-  <button id="gComp" class="sec" style="width:100%;margin-bottom:6px">Enable compass</button>
-  <div class="note" id="gMsg" style="color:#ffb4b4"></div>
-  <details id="gNoteDet"><summary>Notes and limitations</summary><div class="note" id="gNote" style="margin-top:6px"></div></details>
-</div>
 
-<div class="grid">
-  <div class="m"><div class="l">Accuracy</div><div class="v"><span id="vAcc">–</span> <small>m</small></div></div>
-  <div class="m"><div class="l">Last fix</div><div class="v"><span id="vAge">–</span> <small>s ago</small></div></div>
-<div class="card" id="dr" style="grid-column:1/-1;margin:0"><h2 id="drH">Estimated position (dead reckoning)</h2>
-  <div class="pos" id="drPos">–</div>
-  <div class="note" id="drNote"></div>
-  <button id="drConfirm" class="sec" style="display:none;width:100%;margin-top:8px"></button>
-</div>
-  <div class="m rt"><div class="l">Ground speed</div><div class="v"><span id="vSpd">–</span> <small>kt</small></div></div>
-  <div class="m rt"><div class="l">Track</div><div class="v"><span id="vHdg">–</span> <small>°T</small></div></div>
-  <div class="m rt"><div class="l">GPS altitude</div><div class="v"><span id="vAlt">–</span> <small>ft</small></div></div>
-  <div class="m rt"><div class="l">Fixes / errors</div><div class="v"><span id="vCnt">0</span><small> / </small><span id="vErr">0</span></div></div>
-</div>
+  <button id="bigStart" class="">Start</button>
+  <button id="btnTracksOpen" class="sec" style="width:100%;margin-bottom:8px">Saved tracks and analysis ▸</button>
 
-<div class="pair">
-  <div class="card"><h2>Last known position</h2><div class="pos" id="pos">–</div></div>
-  <div class="card"><h2>Accuracy, 5 min</h2><canvas id="chart"></canvas></div>
-</div>
-
-<div class="card" id="divCard"><h2>Nearest airfields</h2>
-  <div id="freqBar">
-    <button id="fbOne" class="fb"><span class="fl" id="fbName">Distress &amp; Diversion</span><span class="fv" id="fbVal">121.500</span><span class="fs" id="fbSw">tap to switch</span></button>
-  </div>
-  <canvas id="divMap" aria-label="North-up map of nearby airfields"></canvas>
-  <div class="mctl" id="mapCtl">
-    <button id="mapOut" class="sec mini" aria-label="Zoom out">− Zoom out</button>
-    <span id="mapRng">5 nm</span>
-    <button id="mapIn" class="sec mini" aria-label="Zoom in">Zoom in +</button>
-    <button id="mapTrack" class="sec mini" style="display:none">Track</button>
-    <button id="mapClose" class="sec mini">Close map</button>
-  </div>
-  <div class="note" id="divHdr"></div>
-  <div id="divList"></div>
-</div>
-
-<div class="card" id="windCard">
-  <div class="wh"><h2 style="margin:0">Wind estimate</h2><span class="wu">Updated <b id="wUpd">–</b> <span id="wChip" class="chip"></span></span></div>
-  <div class="wgrid">
-    <div id="wBig">–</div>
-    <div class="kv">
-      <span>Altitude</span><b id="wAlt">–</b>
-      <span>Accuracy</span><b id="wTol">–</b>
-    </div>
-  </div>
-  <div class="wrow">
-    <select id="selPhase" aria-label="Flight phase">
-      <option value="auto">Phase: auto-detect</option>
-      <option value="climb">Phase: climb</option>
-      <option value="cruise">Phase: cruise</option>
-      <option value="descent">Phase: cruise-descent</option>
-    </select>
-    <span id="wPhase" class="note"></span>
-  </div>
-  <div id="wDet" class="note"></div>
-</div>
-
-<div class="row">
-  <button id="btnStart">Start</button>
-  <button id="btnStop" class="stop" style="display:none">Stop</button>
-  <button id="btnSetup" class="sec small">Set-up</button>
-  <button id="btnDiv" class="grass">Nearest airfields</button>
-</div>
-
-<details class="setup" id="detTest">
-  <summary>Test tools (ground testing)</summary>
-  <div class="note" style="margin:8px 0">Simulate GPS loss: real GPS fixes are ignored (but still recorded) so dead reckoning can be checked against the truth. Press Start first.</div>
-  <button id="btnSim" class="sec small" style="width:100%;flex:none;font-size:15px;padding:12px">Simulate GPS loss</button>
-</details>
-
-<details class="setup" id="detAlert">
+  <details id="detAlert">
   <summary>Alert settings</summary>
   <div class="set">
     <span>Warn: accuracy worse than (m)</span><input type="number" data-k="warnAcc" min="5">
@@ -326,7 +321,6 @@
     <span>Allow initial lock (s)</span><input type="number" data-k="acquire" min="10">
     <span>Airfield search radius (nm)</span><input type="number" data-k="divRadius" min="5">
     <span>Airfields to list (max 10)</span><input type="number" data-k="divCount" min="1" max="10">
-    <span>Magnetic variation (° E +, W −; blank = true only)</span><input type="number" data-k="magVar" step="0.1">
     <label class="chk"><input type="checkbox" data-k="sound"> Warning tones</label>
     <label class="chk"><input type="checkbox" data-k="speech"> Spoken warnings</label>
     <label class="chk"><input type="checkbox" data-k="vibrate"> Vibration</label>
@@ -334,7 +328,7 @@
   <button id="btnTest" class="sec small" style="width:100%;margin-top:10px">Test alert tones (no GPS needed)</button>
 </details>
 
-<details class="setup" id="detAc">
+<details id="detAc">
   <summary>Aircraft data</summary>
   <div class="set2">
     <label>Callsign<input id="cCs" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
@@ -342,16 +336,13 @@
     <label>Type (optional, e.g. C172 or Cessna)<input id="cType" type="text" autocomplete="off" autocorrect="off" spellcheck="false"></label>
     <label>Prefix (optional, e.g. Student)<input id="cPre" type="text" autocomplete="off" autocorrect="off" spellcheck="false"></label>
   </div>
-  <div class="note" style="margin:12px 0 4px">Speeds (kt IAS)</div>
+  <div class="note" style="margin:12px 0 4px">Cruise speed</div>
   <div class="sp">
-    <label>Take-off / climb<input id="spClimb" type="number" inputmode="numeric" min="20" max="250"></label>
-    <label>Cruise-descent<input id="spDesc" type="number" inputmode="numeric" min="20" max="250"></label>
-    <label>Cruise, minimum<input id="spMin" type="number" inputmode="numeric" min="20" max="250"></label>
-    <label>Cruise, maximum<input id="spMax" type="number" inputmode="numeric" min="20" max="250"></label>
+    <label>Cruise IAS (kt)<input id="spCruise" type="number" inputmode="numeric" min="20" max="250"></label>
   </div>
 </details>
 
-<details class="setup" id="detFld">
+<details id="detFld">
   <summary>Airfields</summary>
   <div class="note" id="fCount" style="margin-top:8px"></div>
   <div class="note" id="fMsg"></div>
@@ -379,7 +370,65 @@
   <button id="fClear" class="sec stop" style="width:100%">Delete all airfields</button>
 </details>
 
-<details id="callDet">
+
+  <details id="detData">
+  <summary>Data, storage &amp; backup</summary>
+  <div class="note" id="stInfo" style="margin-top:8px"></div>
+  <button id="stPersist" class="sec" style="width:100%;margin:6px 0">Ask the browser to protect this data</button>
+  <label class="chk"><input type="checkbox" id="bkTracks"> Include saved tracks in the backup</label>
+  <div class="row"><button id="bkSave" class="sec">Save backup file</button><button id="bkShare" class="sec">Share backup</button></div>
+  <div class="note" style="margin-top:8px"><b>Restore</b> from a backup file:</div>
+  <input id="bkFile" type="file" accept=".json,application/json">
+  <div class="note" id="bkMsg"></div>
+</details>
+
+
+  <p class="note">GPS FAIL v5.7a (branch from v5.6g)</p>
+<details><summary>About this app: advisory only</summary>
+<p class="note">
+  Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
+  flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
+  device reports: horizontal accuracy, how worsening it is trending, and how long since the last fix.
+  Keep the app in the foreground with the screen on (a wake lock is requested), and test tones/volume
+  with your headset on the ground before flying.
+</p>
+</details>
+<details><summary>Map, speed and dead reckoning: limitations</summary>
+<p class="note">
+  Map and airfield list: north up, aircraft (or its dead-reckoned position) at the centre; the dashed ring is half
+  the range shown. Steering headings use your cruise speed (entered as IAS, converted to TAS for altitude) and the
+  latest wind estimate, or calm air if there is none. The wind estimate assumes aeroplane speeds and is shown only
+  above about 50 mph ground speed. Dead reckoning relies on the phone being held flat with its top pointing forward,
+  and its error grows with time. Check each airfield's status, runway, PPR and frequency against current
+  information before use.
+</p>
+</details>
+
+
+</div>
+
+<!-- ================= B / C. FLIGHT ================= -->
+<div id="vFly" class="view">
+  <div id="destBar" class="none"><span id="gTitle">No destination chosen: tap to choose</span><button id="gComp" class="sec">Enable compass</button></div>
+  <div id="stage" class="roseMain">
+    <div class="pane" id="paneRose"><canvas id="rose" aria-label="Compass rose"></canvas></div>
+    <div class="pane" id="paneMap"><canvas id="divMap" aria-label="North-up map of nearby airfields"></canvas>
+      <div class="mapctl" id="mapCtl"><button id="mapOut" class="sec" aria-label="Zoom out">−</button><span id="mapRng">5 nm</span><button id="mapIn" class="sec" aria-label="Zoom in">+</button></div></div>
+  </div>
+  <div id="strip">
+    <div class="t" id="tDist"><div class="tl">Distance to go</div><div class="tv"><span id="gDist">–</span> <small>nm</small></div><div class="tn" id="gSrc"></div></div>
+    <div class="t" id="tTime"><div class="tl">Time to go</div><div class="tv"><span id="gTime">–</span></div><div class="tn" id="gEta"></div></div>
+    <div class="t" id="tSpd"><div class="tl" id="stSpdLbl">GPS speed</div>
+      <div class="tv"><span><button id="stSpdDn" class="sec" aria-label="Slower by 5">−5</button></span><span class="val"><span id="gGs">–</span> <button id="stSpdUnit" aria-label="Tap to switch kt / mph">kt</button></span><span><button id="stSpdUp" class="sec" aria-label="Faster by 5">+5</button></span></div>
+      <div class="tn"><span id="gGsNote"></span> <button id="stSpdAuto">auto</button></div></div>
+    <div class="t" id="tTrk"><div class="tl" id="stTrkLbl">Track · GPS</div><div class="tv"><span id="stTrk">–</span></div><div class="tn" id="stTrkNote"></div></div>
+    <div class="t" id="tSteer"><div class="tl" id="stSteerLbl">Steer</div><div class="tv"><span id="gSteer">–</span></div><div id="gTurn"></div></div>
+    <div class="t" id="tAlt"><div class="tl">GPS altitude</div><div class="tv"><span id="stAlt">–</span> <small>ft</small></div><div class="tn"><span id="stAltNote"></span><button id="stAltSet" class="sec">Set takeoff elevation</button></div></div>
+  </div>
+  <div id="radioBar"><button id="radioToggle"><span>RADIO</span><span id="radioFreq">121.500</span><span id="radioArrow">▾</span></button>
+    <div id="radioBody">
+      <div id="freqBar"><button id="fbOne" class="fb"><span class="fl" id="fbName">Distress &amp; Diversion</span><span class="fv" id="fbVal">121.500</span><span class="fs" id="fbSw">tap to switch</span></button></div>
+      <details id="callDet">
   <summary>Radio call (read-out)</summary>
   <div class="note" style="margin-top:8px">Callsign, type and POB come from <b>Aircraft data</b>. The read-out also opens as a panel over the top of the screen with the button under the status bar.</div>
   <button id="ovOpen" class="sec" style="width:100%;margin-top:8px">Show read-out panel now</button>
@@ -394,45 +443,68 @@
   <div class="note">Dotted-underlined words update by themselves (position, time since last fix, heading, airfield). Grey brackets are for you to fill in: tap one and type. Everything else can be edited, and your edits are kept. The airfield named is the one you chose with Go to, otherwise the nearest one. This is a suggested wording only: check it against current UK radiotelephony guidance and your training.</div>
 </details>
 
-<details class="setup" id="detData">
-  <summary>Data, storage &amp; backup</summary>
-  <div class="note" id="stInfo" style="margin-top:8px"></div>
-  <button id="stPersist" class="sec" style="width:100%;margin:6px 0">Ask the browser to protect this data</button>
-  <label class="chk"><input type="checkbox" id="bkTracks"> Include saved tracks in the backup</label>
-  <div class="row"><button id="bkSave" class="sec">Save backup file</button><button id="bkShare" class="sec">Share backup</button></div>
-  <div class="note" style="margin-top:8px"><b>Restore</b> from a backup file:</div>
-  <input id="bkFile" type="file" accept=".json,application/json">
-  <div class="note" id="bkMsg"></div>
-</details>
 
-<details id="logDet"><summary>Event log</summary><div id="log" style="margin-top:8px"><div>No events yet</div></div></details>
+    </div></div>
+  <div id="flyBtns"><button id="btnMenu" class="sec">☰ Menu</button><button id="btnDivert" class="grass">Divert</button><button id="btnStop" class="stop">Stop</button></div>
+  <details id="moreDet"><summary>More data, wind and event log</summary>
+    <div class="note" id="gNow"></div>
+    <div class="grid">
+      <div class="m"><div class="l">Accuracy</div><div class="v"><span id="vAcc">–</span> <small>m</small></div></div>
+      <div class="m"><div class="l">Last fix</div><div class="v"><span id="vAge">–</span> <small>s ago</small></div></div>
+      <div class="m rt"><div class="l">Ground speed</div><div class="v"><span id="vSpd">–</span> <small>kt</small></div></div>
+      <div class="m rt"><div class="l">Track</div><div class="v"><span id="vHdg">–</span> <small>°T</small></div></div>
+      <div class="m rt"><div class="l">GPS altitude</div><div class="v"><span id="vAlt">–</span> <small>ft</small></div></div>
+      <div class="m rt"><div class="l">Fixes / errors</div><div class="v"><span id="vCnt">0</span><small> / </small><span id="vErr">0</span></div></div>
+    </div>
+    <div class="card" id="dr" style="margin:8px 0"><h2 id="drH">Estimated position (dead reckoning)</h2>
+      <div class="pos" id="drPos">–</div><div class="note" id="drNote"></div>
+      <button id="drConfirm" class="sec" style="display:none;width:100%;margin-top:8px"></button></div>
+    <div class="card"><h2>Last known position</h2><div class="pos" id="pos">–</div></div>
+    <div class="card" id="windCard">
+      <div class="wh"><h2 style="margin:0">Wind estimate</h2><span class="wu">Updated <b id="wUpd">–</b> <span id="wChip" class="chip"></span></span></div>
+      <div class="wgrid"><div id="wBig">–</div><div class="kv"><span>Altitude</span><b id="wAlt">–</b><span>Accuracy</span><b id="wTol">–</b></div></div>
+      <div class="wrow"><span id="wPhase" class="note"></span></div>
+      <div id="wDet" class="note"></div>
+    </div>
+    <details id="gNoteDet"><summary>Notes and limitations</summary><div class="note" id="gNote" style="margin-top:6px"></div></details>
+    <details id="logDet"><summary>Event log</summary><div id="log" style="margin-top:8px"><div>No events yet</div></div></details>
 
-<details class="setup" id="trkCard"><summary>Saved tracks</summary>
+
+  </details>
+</div>
+
+<!-- ================= D. POST FLIGHT ================= -->
+<div id="vPost" class="view">
+  <div class="card"><h2>Last flight</h2><div id="postSum">No flight yet.</div></div>
+  <details open id="trkCard"><summary>Saved tracks</summary>
   <div class="note" id="trkInfo" style="margin-top:8px"></div>
   <div id="trkList"></div>
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </details>
 
-<p class="note">GPS FAIL v5.7 (branch from v5.6g)</p>
-<details class="setup"><summary>About this app: advisory only</summary>
-<p class="note">
-  Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
-  flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
-  device reports: horizontal accuracy, how worsening it is trending, and how long since the last fix.
-  Keep the app in the foreground with the screen on (a wake lock is requested), and test tones/volume
-  with your headset on the ground before flying.
-</p>
-</details>
-<details class="setup"><summary>Map, speed and dead reckoning: limitations</summary>
-<p class="note">
-  Map and airfield list: north up, aircraft (or its dead-reckoned position) at the centre; the dashed ring is half
-  the range shown. Steering headings use your cruise speed (entered as IAS, converted to TAS for altitude) and the
-  latest wind estimate, or calm air if there is none. The wind estimate assumes aeroplane speeds and is shown only
-  above about 50 mph ground speed. Dead reckoning relies on the phone being held flat with its top pointing forward,
-  and its error grows with time. Check each airfield's status, runway, PPR and frequency against current
-  information before use.
-</p>
-</details>
+
+  <div class="row"><button id="btnNew" class="sec">◂ Back to set-up</button></div>
+</div>
+
+<!-- ================= E. DESTINATION CHOOSER ================= -->
+<div id="vChoose">
+  <h2 id="chTitle">Choose a diversion airfield</h2>
+  <div id="chWarn">GPS problem: suggest using the aircraft's non-GPS navigation, and treat this phone's position as advisory only.</div>
+  <button id="sugg" style="display:none"></button>
+  <div class="note" id="divHdr"></div>
+  <div id="divList"></div>
+  <div id="chBtns"><button id="chDone" class="primary">Done</button><button id="chRadio" class="sec">Radio ▸</button><button id="gCancel" class="sec">Cancel destination</button></div>
+</div>
+
+<div id="menu" role="dialog" aria-label="Menu">
+  <button id="mnSwap" class="sec">Swap compass and map</button>
+  <button id="mnDivert" class="sec">Choose or confirm destination</button>
+  <div id="mnSimOn"><button id="btnSim" class="sec">Simulate GPS loss</button></div>
+  <div id="mnSimOff"><div class="note">Simulated failures are disallowed for this flight.</div><button id="mnAllow" class="sec">Allow them (restarts monitoring; destination and speed are kept)</button></div>
+  <button id="mnClose" class="sec">Close menu</button>
+</div>
+
+<div id="legacy"><button id="btnDiv"></button><button id="mapTrack"></button><button id="mapClose"></button><button id="gMap"></button><div id="gMsg"></div><select id="selPhase"><option value="auto"></option><option value="climb"></option><option value="cruise"></option><option value="descent"></option></select><button id="btnStart"></button></div>
 
 <div id="tip" role="status" aria-live="polite"><div id="tipTxt"></div><div id="tipSub"></div><button id="tipX" aria-label="Dismiss">✕</button></div>
 
@@ -452,6 +524,7 @@
   <div id="ovTxt"></div>
   <button id="ovEdit" class="sec mini" style="margin-top:8px">Edit this text…</button>
 </div>
+
 
 <script src="app.js"></script>
 <script src="nav.js"></script>

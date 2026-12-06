@@ -72,8 +72,9 @@ function steer(trackDeg, tas, w0) {
 
 // ---------- speeds ----------
 function tasFor(phase, altFt) {
-  let v = phase === 'climb' ? cfg.climbTas : phase === 'descent' ? cfg.descTas : cfg.cruiseTas;
-  if (altFt != null) v *= 1 + 0.02 * Math.max(0, altFt) / 1000; // speeds are entered as IAS: rough conversion to TAS (about +2% per 1000 ft)
+  // v5.7a: one cruise IAS for every phase; IAS -> TAS at about +2% per 1000 ft
+  let v = cfg.cruiseTas;
+  if (altFt != null) v *= 1 + 0.02 * Math.max(0, altFt) / 1000;
   return v;
 }
 
@@ -134,21 +135,27 @@ function updatePhase(now, alt) {
 // |g_i - w| = TAS_i, with a weak prior towards the previous estimate to stay stable on straight legs.
 function calcWind(now) {
   const cur = S.last, curAlt = cur && cur.alt != null ? cur.alt : null;
-  const pts = NAV.vel.filter(v => now - v.t <= 300000 &&
+  const climbing = NAV.phase === 'climb' || NAV.phase === 'descent';
+  // Level flight: cruise samples from the last 15 min at the fixed cruise TAS, recent ones weighted more.
+  // Climb/descent: only samples from the same phase (last 5 min) and the airspeed is left free, so the
+  // climb speed does not matter; confidence is capped at Medium. Level flight then refines it.
+  const pts = NAV.vel.filter(v => (climbing ? (v.ph === NAV.phase && now - v.t <= 300000) : (v.ph === 'cruise' && now - v.t <= 900000)) &&
     (curAlt == null || v.alt == null || Math.abs(v.alt - curAlt) <= WIND_BAND_M));
   NAV.windN = pts.length;
   if (pts.length < 12) return;
-  const use = pts.map(v => ({ ge: v.ge, gn: v.gn, V: tasFor(v.ph, v.alt != null ? v.alt * FT : null), alt: v.alt }));
+  const use = pts.map(v => ({ ge: v.ge, gn: v.gn, V: tasFor('cruise', v.alt != null ? v.alt * FT : null), alt: v.alt, wt: Math.exp(-(now - v.t) / 240000) }));
   const w0 = NAV.wind ? [NAV.wind.e, NAV.wind.n] : [0, 0];
-  const w = w0.slice(), lam = 1;
+  const w = w0.slice(), lam = 0.5;
   let A = null, rms = 0;
   for (let it = 0; it < 12; it++) {
+    let V = null;
+    if (climbing) { let sm = 0, sw = 0; for (const p of use) { sm += p.wt * Math.hypot(p.ge - w[0], p.gn - w[1]); sw += p.wt; } V = sm / sw; }
     let a = 0, b = 0, d = 0, sx = 0, sy = 0, ss = 0, n = 0;
     for (const p of use) {
       const dx = p.ge - w[0], dy = p.gn - w[1], m = Math.hypot(dx, dy);
       if (m < 1) continue;
-      const ux = dx / m, uy = dy / m, r = m - p.V;
-      a += ux * ux; b += ux * uy; d += uy * uy; sx += ux * r; sy += uy * r; ss += r * r; n++;
+      const ux = dx / m, uy = dy / m, r = m - (V != null ? V : p.V), k = p.wt;
+      a += k * ux * ux; b += k * ux * uy; d += k * uy * uy; sx += k * ux * r; sy += k * uy * r; ss += k * r * r; n += k;
     }
     if (!n) return;
     const rx = sx - lam * (w[0] - w0[0]), ry = sy - lam * (w[1] - w0[1]);
@@ -161,24 +168,22 @@ function calcWind(now) {
   const lmin = tr / 2 - Math.sqrt(Math.max(0, tr * tr / 4 - det));
   const q = lmin / A.n;               // 0 = all one heading, 0.5 = well spread headings
   let conf = q >= 0.25 ? 'High' : q >= 0.08 ? 'Medium' : 'Low', note = '';
+  if (climbing && conf === 'High') conf = 'Medium';
   const spd = Math.hypot(w[0], w[1]);
-  if (rms > 10) { conf = 'Low'; note = 'Poor fit: check your TAS settings.'; }
-  else if (spd > 60) { conf = 'Low'; note = 'Implausibly strong: check your TAS settings.'; }
-  if (spd > WIND_MAX_KT) {      // reasonableness: reject, keep the previous estimate (if any)
-    NAV.windRej = { spd, at: now };
-    return;
-  }
+  if (rms > 10) { conf = 'Low'; note = 'Poor fit: check your cruise IAS.'; }
+  else if (spd > 60) { conf = 'Low'; note = 'Implausibly strong: check your cruise IAS.'; }
+  if (climbing && !note) note = 'Estimated during the ' + (NAV.phase === 'climb' ? 'climb' : 'descent') + ' (airspeed discounted); level flight will refine it.';
+  if (spd > WIND_MAX_KT) { NAV.windRej = { spd, at: now }; return; }
   const alts = use.filter(u => u.alt != null).map(u => u.alt);
-  // damping: move only part of the way towards the new estimate (less if the estimate is weak)
   const old = NAV.wind;
   let we = w[0], wn = w[1];
   if (old) {
-    const al = conf === 'High' ? 0.3 : conf === 'Medium' ? 0.15 : 0.06;
+    const al = (conf === 'High' ? 0.3 : conf === 'Medium' ? 0.15 : 0.06) * (climbing ? 0.7 : 1);
     we = old.e + al * (w[0] - old.e); wn = old.n + al * (w[1] - old.n);
   }
   NAV.wind = {
     e: we, n: wn, spd: Math.hypot(we, wn), from: (deg(Math.atan2(we, wn)) + 180 + 360) % 360,
-    conf, q, cnt: A.n, rms, alt: alts.length ? mean(alts) : null, at: now, note
+    conf, q, cnt: pts.length, rms, alt: alts.length ? mean(alts) : null, at: now, note
   };
 }
 
@@ -216,26 +221,15 @@ function nearestFields(ref, radiusNm, count) {
 }
 
 function renderDiv(now) {
-  const card = $('divCard');
-  if (S.level < 2 || !S.running) NAV.closed = false;
-  const auto = S.running && S.level >= 2 && !NAV.closed;
-  if (!(auto || NAV.showDiv)) { card.style.display = 'none'; NAV.wasOpen = false; return; }
-  if (!NAV.wasOpen) {            // the map has just appeared: start at 5 nm and bring it up under the status bar
-    if (auto) showLossWarn();
-    NAV.wasOpen = true; if (!NAV.keepRange) { cfg.mapRange = '5'; saveCfg(); } NAV.keepRange = false;
-    card.style.display = 'block';
-    setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-  }
-  card.style.display = 'block';
-  card.classList.toggle('alert', auto);
-  $('divMap').style.display = 'none'; $('mapCtl').style.display = 'none';   // map controls only appear when a map is drawn
+  if (!S.running) return;
   const list = $('divList'), hdr = $('divHdr');
   const setNote = html => { list.dataset.sig = ''; list.innerHTML = html; };
   const ref = refPosition(now);
   if (!ref) { hdr.textContent = ''; setNote('<div class="note">No position yet.</div>'); return; }
   if (!FIELDS.length) {
     hdr.textContent = '';
-    setNote('<div class="note">No airfields loaded. Open "Airfields" below to import data.</div>');
+    setNote('<div class="note">No airfields loaded. Import data in Set-up (Airfields).</div>');
+    drawDivMap(ref, [], now);
     return;
   }
   hdr.textContent = ref.est
@@ -285,8 +279,7 @@ function renderDiv(now) {
 function renderWind(now) {
   const w = NAV.wind, chip = $('wChip');
   $('windCard').classList.toggle('have', !!w);   // block turns blue once a wind has been calculated
-  const spd = NAV.phase === 'climb' ? cfg.climbTas : NAV.phase === 'descent' ? cfg.descTas : cfg.cruiseTas;
-  $('wPhase').textContent = `${NAV.phase}${NAV.override ? ' (set)' : ' (auto)'} · ${Math.round(spd)} kt IAS` + (NAV.vs != null ? ` · climb/descent rate ${Math.round(NAV.vs / 10) * 10} ft/min` : '');
+  $('wPhase').textContent = `${NAV.phase} · cruise IAS ${Math.round(cfg.cruiseTas)} kt` + (NAV.vs != null ? ` · climb/descent rate ${Math.round(NAV.vs / 10) * 10} ft/min` : '');
   if (!w) {
     $('wBig').textContent = '–';
     chip.textContent = ''; chip.className = 'chip';
@@ -314,7 +307,6 @@ function navRender() {
   const now = Date.now();
   renderWind(now);
   renderDiv(now);
-  $('btnDiv').textContent = $('divCard').style.display === 'block' ? 'Hide airfields' : 'Nearest airfields';
 }
 
 // ---------- airfield data ----------
@@ -661,7 +653,6 @@ function drawWindInset(g, x, y, bw, bh) {
 
 function drawDivMap(ref, rows, now) {
   const cv = $('divMap');
-  cv.style.display = 'block'; $('mapCtl').style.display = 'flex';
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
@@ -679,24 +670,27 @@ function drawDivMap(ref, rows, now) {
   const R = !isNaN(sel) ? sel : niceRange(far * 1.12);
   NAV.lastR = R; $('mapRng').textContent = fmtNm(R) + ' nm';
   $('mapIn').disabled = R <= MAP_STEPS[0]; $('mapOut').disabled = R >= MAP_STEPS[MAP_STEPS.length - 1];
-  const cx = w / 2, cy = h / 2, rr = Math.min(w, h) / 2 - 26, k = rr / R;
+  const thumb = Math.min(w, h) < 220;
+  const cx = w / 2, cy = h / 2, rr = Math.min(w, h) / 2 - (thumb ? 4 : 26), k = rr / R;
   g.fillStyle = '#0e1626'; g.fillRect(0, 0, w, h);
 
   // range rings
   g.lineWidth = 1; g.strokeStyle = '#2b3a58'; g.fillStyle = '#6f82a8';
   g.font = '11px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
-  [R / 2, R].forEach(rn => {
+  (thumb ? [R] : [R / 2, R]).forEach(rn => {
     g.setLineDash(rn === R ? [] : [4, 4]);
     g.beginPath(); g.arc(cx, cy, rn * k, 0, 2 * Math.PI); g.stroke();
-    g.fillText(fmtNm(rn) + ' nm', cx + rn * k * Math.SQRT1_2 + 3, cy - rn * k * Math.SQRT1_2 - 9);
+    if (!thumb) g.fillText(fmtNm(rn) + ' nm', cx + rn * k * Math.SQRT1_2 + 3, cy - rn * k * Math.SQRT1_2 - 9);
   });
   g.setLineDash([]);
   g.strokeStyle = '#1c2840';
   g.beginPath(); g.moveTo(cx, cy - rr); g.lineTo(cx, cy + rr); g.moveTo(cx - rr, cy); g.lineTo(cx + rr, cy); g.stroke();
   g.textAlign = 'center';
-  g.fillStyle = '#e8eefc'; g.font = 'bold 14px system-ui,sans-serif'; g.fillText('N', cx, cy - rr - 13);
-  g.fillStyle = '#6f82a8'; g.font = '11px system-ui,sans-serif';
-  g.fillText('S', cx, cy + rr + 13); g.fillText('E', cx + rr + 13, cy); g.fillText('W', cx - rr - 13, cy);
+  if (!thumb) {
+    g.fillStyle = '#e8eefc'; g.font = 'bold 14px system-ui,sans-serif'; g.fillText('N', cx, cy - rr - 13);
+    g.fillStyle = '#6f82a8'; g.font = '11px system-ui,sans-serif';
+    g.fillText('S', cx, cy + rr + 13); g.fillText('E', cx + rr + 13, cy); g.fillText('W', cx - rr - 13, cy);
+  }
 
   // recent track (last 20 min), clipped to the outer ring
   const ck = Math.cos(rad(ref.lat));
@@ -724,13 +718,26 @@ function drawDivMap(ref, rows, now) {
     g.setLineDash([]); g.lineCap = 'butt';
     g.strokeStyle = '#ff8a3d'; g.lineWidth = 2; g.beginPath(); g.arc(lx, ly, 4, 0, 2 * Math.PI); g.stroke();
     g.fillStyle = '#ff8a3d'; g.font = '11px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
-    g.fillText('last fix', lx + 8, ly);
+    if (!thumb) g.fillText('last fix', lx + 8, ly);
   }
 
-  // wind triangle inset (bottom right): air vector + wind = ground vector
-  const bw = 132, bh = 124, bxx = w - bw - 6, byy = h - bh - 6;
-  const inset = { l: bxx, t: byy, r: bxx + bw, b: byy + bh };
-  drawWindInset(g, bxx, byy, bw, bh);   // drawn before the airfields so they stay visible on top
+  // wind triangle inset: floats to the corner with the fewest airfields (never over the rose thumbnail or zoom controls)
+  if (!thumb) {
+    const bw = 132, bh = 124, M = 6;
+    const corners = { TL: [M, M + 14], TR: [w - bw - M, M + 14], BL: [M, h - bh - 56], BR: [w - bw - M, h - bh - M] };
+    const allowed = NAV.thumbBR ? ['TL', 'TR', 'BL'] : ['BR', 'TR', 'TL', 'BL'];
+    const pts = rows.map(r => [cx + r.nm * Math.sin(rad(r.brg)) * k, cy - r.nm * Math.cos(rad(r.brg)) * k]);
+    const sc = c => { const [x, y] = corners[c]; let n = 0;
+      for (const q of pts) if (q[0] > x - 14 && q[0] < x + bw + 14 && q[1] > y - 14 && q[1] < y + bh + 14) n++;
+      if (cx > x && cx < x + bw && cy > y && cy < y + bh) n += 3;
+      return n + (c === NAV.insetAt ? -0.5 : 0) + (c === 'BL' ? 0.4 : 0); };
+    let best = allowed[0], bs = 1e9;
+    for (const c of allowed) { const v = sc(c); if (v < bs) { bs = v; best = c; } }
+    NAV.insetAt = best;
+    const bxx = corners[best][0], byy = corners[best][1];
+    g.fillStyle = 'rgba(10,16,30,.55)'; g.fillRect(bxx, byy, bw, bh);
+    drawWindInset(g, bxx, byy, bw, bh);
+  }
 
   // airfields
   const placed = []; let off = 0; NAV.hits = [];
@@ -746,7 +753,7 @@ function drawDivMap(ref, rows, now) {
     }
     g.fillStyle = col; g.beginPath(); g.arc(x, y, isTg ? 7 : 5, 0, 2 * Math.PI); g.fill();
     if (isTg) { g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 11, 0, 2 * Math.PI); g.stroke(); }
-    const t = `${isTg ? 'GO' : i + 1} ${r.f.id || String(r.f.n).slice(0, 10)} ${r.nm.toFixed(0)}nm`;
+    const t = thumb ? '' : `${isTg ? 'GO' : i + 1} ${r.f.id || String(r.f.n).slice(0, 10)} ${r.nm.toFixed(0)}nm`;
     const tw = g.measureText(t).width;
     const cands = [[x + 8, y - 7], [x - 8 - tw, y - 7], [x - tw / 2, y - 24], [x - tw / 2, y + 9]];
     let pick = cands[0];
@@ -757,8 +764,8 @@ function drawDivMap(ref, rows, now) {
       pick = c; break;
     }
     placed.push({ l: pick[0], t: pick[1], r: pick[0] + tw, b: pick[1] + 14 });
-    NAV.hits.push({ f: r.f, x, y, l: pick[0], t: pick[1], r: pick[0] + tw, b: pick[1] + 14 });
-    g.fillStyle = col; g.fillText(t, pick[0], pick[1]);
+    if (!thumb) NAV.hits.push({ f: r.f, x, y, l: pick[0], t: pick[1], r: pick[0] + tw, b: pick[1] + 14 });
+    if (!thumb) { g.fillStyle = col; g.fillText(t, pick[0], pick[1]); }
   });
 
   // aircraft
@@ -769,22 +776,19 @@ function drawDivMap(ref, rows, now) {
   if (hd != null) { g.rotate(rad(hd)); g.moveTo(0, -10); g.lineTo(6, 7); g.lineTo(0, 3); g.lineTo(-6, 7); g.closePath(); }
   else g.arc(0, 0, 5, 0, 2 * Math.PI);
   g.fill(); g.restore();
+  if (thumb) return;
   g.font = '11px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
   g.fillStyle = ref.est ? '#ff9a5c' : '#8fa0c0';
   g.fillText(ref.est ? 'est. position' : 'last fix', cx + 10, cy + 14);
 
-  g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = '#6f82a8';
-  g.fillText('NORTH UP', 8, 8);
+  g.textAlign = 'center'; g.textBaseline = 'top'; g.fillStyle = '#6f82a8';
+  g.fillText('NORTH UP', w / 2, 4);
+  g.textAlign = 'left';
   if (off) { g.textBaseline = 'bottom'; g.fillText(`+${off} beyond ${R} nm`, 8, h - 6); }
 }
 
 
 // ---------- wiring ----------
-$('btnDiv').addEventListener('click', () => {
-  const open = $('divCard').style.display !== 'none';   // also closes a card that opened by itself on GPS loss
-  if (open) { NAV.showDiv = false; NAV.closed = true; } else { NAV.showDiv = true; NAV.closed = false; }
-  navRender();
-});
 $('selPhase').addEventListener('change', e => {
   NAV.override = e.target.value === 'auto' ? null : e.target.value;
   NAV.phase = NAV.override || NAV.autoPhase;
@@ -820,7 +824,7 @@ $('fResults').addEventListener('click', e => {
   }
 });
 // shown once each time the map comes out by itself because the GPS has failed (real or simulated)
-function showLossWarn() { $('lossWarn').style.display = 'block'; }
+function showLossWarn() {}
 $('lwOk').addEventListener('click', () => { $('lossWarn').style.display = 'none'; });
 
 function zoomMap(dir) {
@@ -832,10 +836,6 @@ function zoomMap(dir) {
 }
 $('mapIn').addEventListener('click', () => zoomMap(-1));
 $('mapOut').addEventListener('click', () => zoomMap(1));
-$('mapClose').addEventListener('click', () => {
-  NAV.showDiv = false; NAV.closed = true; navRender();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-});
 $('fClear').addEventListener('click', () => {
   if (confirm('Delete all stored airfields?')) { snapshotForUndo('before delete all'); FIELDS = []; DATASETS = {}; saveFields(); saveDatasets(); fieldInfo('All airfields removed. "Undo last import" can bring them back.'); }
 });
@@ -843,21 +843,13 @@ fieldInfo('');
 navRender();
 
 // ---------- aircraft speeds ----------
-function loadSpeeds() {
-  $('spClimb').value = Math.round(cfg.climbTas);
-  $('spMin').value = Math.round(cfg.cruiseTas - cfg.cruiseTol);
-  $('spMax').value = Math.round(cfg.cruiseTas + cfg.cruiseTol);
-  $('spDesc').value = Math.round(cfg.descTas);
-}
+function loadSpeeds() { $('spCruise').value = Math.round(cfg.cruiseTas); }
 function saveSpeeds() {
-  const num = (id, def) => { const v = parseFloat($(id).value); return v >= 20 && v <= 250 ? v : def; };
-  const c = num('spClimb', DEFAULTS.climbTas), d = num('spDesc', DEFAULTS.descTas);
-  let mn = num('spMin', DEFAULTS.cruiseTas - DEFAULTS.cruiseTol), mx = num('spMax', DEFAULTS.cruiseTas + DEFAULTS.cruiseTol);
-  if (mn > mx) [mn, mx] = [mx, mn];
-  cfg.climbTas = c; cfg.descTas = d; cfg.cruiseTas = (mn + mx) / 2; cfg.cruiseTol = (mx - mn) / 2;
+  const v = parseFloat($('spCruise').value);
+  cfg.cruiseTas = v >= 20 && v <= 250 ? v : DEFAULTS.cruiseTas; cfg.cruiseTol = 5;
   saveCfg(); loadSpeeds();
-  NAV.wind = null; NAV.lastCalc = 0; calcWind(Date.now());   // re-estimate wind with the new speeds
+  NAV.wind = null; NAV.lastCalc = 0; calcWind(Date.now());
   navRender();
 }
-['spClimb', 'spMin', 'spMax', 'spDesc'].forEach(id => $(id).addEventListener('change', saveSpeeds));
+$('spCruise').addEventListener('change', saveSpeeds);
 loadSpeeds();

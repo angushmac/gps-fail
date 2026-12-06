@@ -147,7 +147,7 @@ $('ovDD').addEventListener('click', () => setCallTo('dd'));
 $('ovFld').addEventListener('click', () => setCallTo('field'));
 $('ovClose').addEventListener('click', closeOv);
 $('fbOne').addEventListener('click', () => setCallTo(cfg.callTo === 'field' ? 'dd' : 'field'));
-$('ovEdit').addEventListener('click', () => { closeOv(); $('callDet').open = true; $('callDet').scrollIntoView({ block: 'start' }); });
+$('ovEdit').addEventListener('click', () => { closeOv(); if (typeof openRadioDrawer === 'function') openRadioDrawer(); });
 $('ovOpen').addEventListener('click', openOv);
 function inputsChanged() {
   cfg.callsign = $('cCs').value.trim().toUpperCase(); cfg.pob = $('cPob').value.trim();
@@ -158,7 +158,6 @@ $('cCs').addEventListener('input', inputsChanged);
 $('cPob').addEventListener('input', inputsChanged);
 $('cType').addEventListener('input', inputsChanged);
 $('cPre').addEventListener('input', inputsChanged);
-$('btnCallJump').addEventListener('click', openOv);
 
 $('cCs').value = cfg.callsign || ''; $('cPob').value = cfg.pob || ''; $('cType').value = cfg.acType || ''; $('cPre').value = cfg.acPrefix || ''; $('cTo').value = cfg.callTo || 'dd'; markOv();
 let stored = null;
@@ -170,7 +169,6 @@ setLive();
 setInterval(() => {
   setLive();
   const running = !!S.running, bad = !!(running && S.level >= 2);
-  $('btnCallJump').style.display = running || bad ? '' : 'none';
   $('btnCallJump').style.background = bad ? '#7a2a10' : '';
-  $('btnCallJump').style.display = running ? 'block' : 'none';
+  $('btnCallJump').style.visibility = running ? 'visible' : 'hidden';
 }, 1000);

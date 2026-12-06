@@ -8,7 +8,7 @@ const DEFAULTS = {
   warnAcc: 30, poorAcc: 100,
   warnGap: 5, poorGap: 10, lostGap: 20,
   acquire: 60,
-  climbTas: 80, cruiseTas: 97, cruiseTol: 5, descTas: 105, speedsIas: false,
+  hdgRef: 'T', climbTas: 80, cruiseTas: 97, cruiseTol: 5, descTas: 105, speedsIas: false,
   divRadius: 100, divCount: 5, magVar: null, mapRange: 'auto', drMode: 'cruise', callsign: '', pob: '', callTo: 'dd', acType: '', acPrefix: '',
   sound: true, speech: true, vibrate: true
 };
@@ -303,7 +303,7 @@ function render() {
   st.className = '';
   if (!S.running && !S.override) {
     $('sBig').textContent = 'READY';
-    $('sSub').textContent = S.track.length ? 'Stopped. Your flight is saved under Saved tracks.' : 'Tap Start (below the wind panel) to begin';
+    $('sSub').textContent = S.track.length ? 'Stopped. Your flight is saved under Saved tracks.' : 'Tap Start to begin';
   } else if (S.acquiring) {
     st.classList.add('acq');
     $('sBig').textContent = 'ACQUIRING';
@@ -324,6 +324,7 @@ function render() {
   $('vHdg').textContent = l && l.hdg != null && !isNaN(l.hdg) ? String(Math.round(l.hdg)).padStart(3, '0') : '–';
   $('vAlt').textContent = l && l.alt != null ? Math.round(l.alt * 3.28084) : '–';
   $('vCnt').textContent = S.fixes;
+  $('sCnt').textContent = S.running ? `${S.fixes} fixes · ${S.errors} err` + (l ? ` · ±${Math.round(l.acc)} m` : '') + (S.lastFixAt ? ` · ${Math.round((now - S.lastFixAt) / 1000)} s ago` : '') : '';
   $('vErr').textContent = S.errors;
   $('pos').innerHTML = l ? `${fmtPos(l.lat, l.lon)}<br><span class="note">fix at ${hhmmss(l.at)}</span>` : '–';
 
