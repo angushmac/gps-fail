@@ -133,7 +133,8 @@ document.addEventListener('visibilitychange', () => {
   if (!S.wake) requestWake();
   if (actx && actx.state === 'suspended') { try { actx.resume(); } catch (e) {} }
   if (away >= 3) {
-    S.lagBase = null; S.staleRun = 0; S.resumedAt = now; S.lowerSince = 0; S.level = 0; S.reasons = []; S.lastAlertAt = now;   // start judging afresh
+    S.lagBase = null; S.staleRun = 0; S.resumedAt = now;
+    if (!S.sim) { S.lowerSince = 0; S.level = 0; S.reasons = []; S.lastAlertAt = now; }   // start judging afresh (but never cancel a running simulation)
     if (S.watchId != null) navigator.geolocation.clearWatch(S.watchId);
     S.watchId = navigator.geolocation.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
     if (typeof guideResume === 'function') guideResume(away);

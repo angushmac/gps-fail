@@ -14,12 +14,22 @@ const DS_KEY = 'gpswatch.datasets', UNDO_KEY = 'gpswatch.undo';
 let DATASETS = {};
 try { DATASETS = JSON.parse(localStorage.getItem(DS_KEY) || '{}') || {}; } catch (e) { DATASETS = {}; }
 const saveDatasets = () => { try { localStorage.setItem(DS_KEY, JSON.stringify(DATASETS)); return true; } catch (e) { return false; } };
-// frequencies shown for an airfield: up to three typed ones (e.g. TWR, APP, RAD), else the single stored one
+// frequencies for an airfield, in two groups: "Position" help (radar, approach) and "Landing" (tower, AFIS, A/G ...)
+const POSTY = ['RAD', 'APP', 'FIS'];
+function freqGroups(f) {
+  const frs = f && f.frs && f.frs.length ? f.frs : (ff(f) ? [{ t: '', f: ff(f) }] : []);
+  const pos = frs.filter(x => POSTY.includes(x.t)).sort((a, b) => POSTY.indexOf(a.t) - POSTY.indexOf(b.t));
+  const land = frs.filter(x => !POSTY.includes(x.t));
+  return { pos, land };
+}
+const fq = a => a.map(x => (x.t ? x.t + ' ' : '') + x.f).join(' · ');
 const frsLine = f => {
   if (!f) return '';
-  if (f.frs && f.frs.length) return ' · ' + f.frs.slice(0, 3).map(x => `${x.t} ${x.f}`).join(' · ');
-  return ff(f) ? ` · ${ff(f)} MHz` : '';
+  const g = freqGroups(f);
+  return (g.land.length ? ' · Land ' + fq(g.land.slice(0, 2)) : '') + (g.pos.length ? ' · Position ' + fq(g.pos.slice(0, 2)) : '');
 };
+// how much to trust an entry: your own, dated (verified), or not verified
+const trustTag = f => f.m ? 'yours' : f.vd ? 'verified ' + f.vd : (f.ds ? 'unverified' : '');
 const okMhz = s => /^\d{3}\.\d{2,3}$/.test(s) && +s >= 108 && +s < 137;
 const FPRI = ['TWR', 'AFIS', 'A/G', 'AG', 'CTAF', 'UNIC', 'INFO', 'APP', 'RAD', 'FIS'];
 const sortFreqs = frs => frs.sort((x, y) => (FPRI.indexOf(x.t) < 0 ? 99 : FPRI.indexOf(x.t)) - (FPRI.indexOf(y.t) < 0 ? 99 : FPRI.indexOf(y.t)));
@@ -27,6 +37,8 @@ const primaryFreq = frs => { const a = frs.slice().sort((x, y) => (FPRI.indexOf(
 const WIND_MAX_KT = 40;             // nobody flies a microlight in more than this: a larger estimate is treated as an error
 const WIND_MIN_KT = 43.5;           // below about 50 mph ground speed: not flying, so no wind estimate
 const MAP_STEPS = [2, 5, 10, 25, 50, 100, 150];
+const MPHK = 1.15078, mphOf = k => Math.round(k * MPHK);
+const ktm = k => `${Math.round(k)} kt (${mphOf(k)} mph)`;
 const WIND_BAND_M = 244;            // only use samples within ~800 ft of current altitude
 const NAV = {
   vel: [], alt: [], vs: null, autoPhase: 'cruise', phase: 'cruise', override: null,
@@ -192,7 +204,7 @@ function refPosition(now) {
   const l = S.last;
   if (!l) return null;
   const d = typeof drCurrent === 'function' ? drCurrent(now) : null;   // dead-reckoned position (guide.js), if GPS is degraded
-  if (d) return { lat: d.lat, lon: d.lon, est: true, dt: d.dt, unc: d.unc };
+  if (d) return { lat: d.lat, lon: d.lon, est: true, dt: d.dt, unc: d.unc, trk: d.trk };
   const dt = (now - l.at) / 1000;
   let gsKt = null, trk = null;
   const recent = NAV.vel.filter(v => v.t <= l.at && l.at - v.t <= 10000);
@@ -204,7 +216,7 @@ function refPosition(now) {
   }
   if (S.running && (S.level >= 2 || dt >= cfg.warnGap) && gsKt && dt > 1) {
     const [lat, lon] = destPoint(l.lat, l.lon, trk, gsKt / KT * dt);
-    return { lat, lon, est: true, dt, unc: Math.max(0.3, dt / 3600 * 8) };
+    return { lat, lon, est: true, dt, unc: Math.max(0.3, dt / 3600 * 8), trk };
   }
   return { lat: l.lat, lon: l.lon, est: false, dt, unc: 0 };
 }
@@ -265,21 +277,21 @@ function renderDiv(now) {
     put(el, '.dn', String(i + 1)); put(el, '.di', r.f.id || ''); put(el, '.dnm', r.f.n || '');
     put(el, '.d1', r.nm.toFixed(1)); put(el, '.d2', p3(r.brg)); put(el, '.d3', `${p3(hdg)}°T${magTxt}`);
     put(el, '.d4', String(Math.max(1, Math.round(mins))));
-    put(el, '.d5', (r.f.e != null && r.f.e !== '' ? ` · elev ${r.f.e} ft` : '') + (r.f.ppr ? ' · PPR' : ''));
+    put(el, '.d5', (r.f.e != null && r.f.e !== '' ? ` · elev ${r.f.e} ft` : '') + (r.f.ppr ? ' · PPR' : '') + (trustTag(r.f) ? ' · ' + trustTag(r.f) : ''));
     put(el, '.d6', frsLine(r.f));
     put(el, '.gobtn', sel ? 'Going here: tap to keep' : 'Go to ' + (r.f.id || r.f.n));
   });
   list.querySelector('[data-foot]').textContent = w
-      ? `Wind used: ${p3(w.from)}° / ${Math.round(w.spd)} kt (${w.conf}${S.level >= 2 ? ', frozen, ' + ageStr((now - w.at) / 1000) + ' old' : ''}) · ${sb.src === 'set' ? 'set TAS' : 'TAS'} ${Math.round(tas)} kt`
-      : sb.src === 'measured' ? `Speed used: ${Math.round(tas)} kt (${Math.round(tas * 1.15078)} mph) measured ground speed; wind not used`
-      : `No wind estimate: calm assumed · ${sb.src === 'set' ? 'set TAS' : 'TAS'} ${Math.round(tas)} kt`;
+      ? `Wind used: ${p3(w.from)}° / ${ktm(w.spd)} (${w.conf}${S.level >= 2 ? ', frozen, ' + ageStr((now - w.at) / 1000) + ' old' : ''}) · ${sb.src === 'set' ? 'set TAS' : 'TAS'} ${ktm(tas)}`
+      : sb.src === 'measured' ? `Speed used: ${ktm(tas)} measured ground speed; wind not used`
+      : `No wind estimate: calm assumed · ${sb.src === 'set' ? 'set TAS' : 'TAS'} ${ktm(tas)}`;
   drawDivMap(ref, rows, now);
 }
 
 function renderWind(now) {
   const w = NAV.wind, chip = $('wChip');
   $('windCard').classList.toggle('have', !!w);   // block turns blue once a wind has been calculated
-  $('wPhase').textContent = `${NAV.phase} · cruise IAS ${Math.round(cfg.cruiseTas)} kt` + (NAV.vs != null ? ` · climb/descent rate ${Math.round(NAV.vs / 10) * 10} ft/min` : '');
+  $('wPhase').textContent = `${NAV.phase} · cruise IAS ${ktm(cfg.cruiseTas)}` + (NAV.vs != null ? ` · climb/descent rate ${Math.round(NAV.vs / 10) * 10} ft/min` : '');
   if (!w) {
     $('wBig').textContent = '–';
     chip.textContent = ''; chip.className = 'chip';
@@ -293,11 +305,11 @@ function renderWind(now) {
     return;
   }
   const age = (now - w.at) / 1000, frozen = S.running && S.level >= 2;
-  $('wBig').textContent = `${p3(w.from)}° / ${Math.round(w.spd)} kt`;
+  $('wBig').textContent = `${p3(w.from)}° / ${ktm(w.spd)}`;
   chip.textContent = w.conf; chip.className = 'chip ' + w.conf;
   $('wUpd').textContent = ageStr(age) + ' ago' + (frozen ? ' (frozen)' : '');
   $('wAlt').textContent = w.alt != null ? `near ${Math.round(w.alt * FT / 100) * 100} ft` : '–';
-  $('wTol').textContent = `±${cfg.cruiseTol} kt`;
+  $('wTol').textContent = `±${cfg.cruiseTol} kt (${mphOf(cfg.cruiseTol)} mph)`;
   $('wDet').textContent = w.note ||
     (frozen ? 'GPS degraded: the last wind estimate is being kept.' :
       (w.conf === 'Low' ? 'Low confidence: fly a turn, or a leg on a different heading, to improve it.' : ''));
@@ -386,7 +398,7 @@ function parseDatasetJSON(o) {
     }
     out.push({ n: f.name || f.id || 'Airfield', id: String(f.id || '').toUpperCase(), lat, lon,
       e: f.elev_ft != null ? f.elev_ft : '', fr: primaryFreq(frs), frs: sortFreqs(frs), cat: String(f.category || '').toLowerCase(), ppr: !!f.ppr,
-      rw: Array.isArray(f.runways) ? f.runways : [], nt: String(f.notes || ''), ds: meta.name });
+      rw: Array.isArray(f.runways) ? f.runways : [], nt: String(f.notes || ''), ds: meta.name, vd: String(f.verified || ''), sr: String(f.source || '') });
   }
   return { out, total, meta, bad };
 }
@@ -645,10 +657,10 @@ function drawWindInset(g, x, y, bw, bh) {
     m1 = mid(o, q, -13); lab(`TRK ${p3(trk)}°T`, m1[0], m1[1], '#7CFC9A', 'bold 10px system-ui,sans-serif');
   }
   g.textAlign = 'left'; g.textBaseline = 'top'; g.font = '10px system-ui,sans-serif';
-  g.fillStyle = '#ffffff'; g.fillText(`${sb.src === 'measured' || !w ? 'SPEED' : 'AIR'} ${Math.round(tas)} kt${sb.src === 'measured' || !w ? '' : ' TAS'}${hdg != null && w ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36);
-  g.fillStyle = w ? '#8fd0ff' : NAV.wind ? '#8fa0c0' : '#ff4d4d'; g.fillText(w ? `WIND ${p3(w.from)}°/${Math.round(w.spd)} kt` : NAV.wind ? 'WIND not used (measured)' : 'WIND not yet known', x + 5, y + bh - 24);
+  g.fillStyle = '#ffffff'; g.fillText(`${sb.src === 'measured' || !w ? 'SPEED' : 'AIR'} ${Math.round(tas)} kt/${mphOf(tas)} mph${sb.src === 'measured' || !w ? '' : ' TAS'}${hdg != null && w ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36);
+  g.fillStyle = w ? '#8fd0ff' : NAV.wind ? '#8fa0c0' : '#ff4d4d'; g.fillText(w ? `WIND ${p3(w.from)}°/${Math.round(w.spd)} kt/${mphOf(w.spd)} mph` : NAV.wind ? 'WIND not used (measured)' : 'WIND not yet known', x + 5, y + bh - 24);
   g.fillStyle = '#7CFC9A'; g.font = 'bold 11px system-ui,sans-serif';
-  g.fillText(gs != null && trk != null ? `GROUND ${Math.round(gs)} kt ${p3(trk)}°T` : 'GROUND –', x + 5, y + bh - 13);
+  g.fillText(gs != null && trk != null ? `GROUND ${Math.round(gs)} kt/${mphOf(gs)} mph ${p3(trk)}°T` : 'GROUND –', x + 5, y + bh - 13);
 }
 
 function drawDivMap(ref, rows, now) {
@@ -723,13 +735,14 @@ function drawDivMap(ref, rows, now) {
 
   // wind triangle inset: floats to the corner with the fewest airfields (never over the rose thumbnail or zoom controls)
   if (!thumb) {
-    const bw = 132, bh = 124, M = 6;
-    const corners = { TL: [M, M + 14], TR: [w - bw - M, M + 14], BL: [M, h - bh - 56], BR: [w - bw - M, h - bh - M] };
+    const bw = 150, bh = 124, M = 6;
+    const corners = { TL: [M, M + 36], TR: [w - bw - M, M + 36], BL: [M, h - bh - 56], BR: [w - bw - M, h - bh - M] };
     const allowed = NAV.thumbBR ? ['TL', 'TR', 'BL'] : ['BR', 'TR', 'TL', 'BL'];
     const pts = rows.map(r => [cx + r.nm * Math.sin(rad(r.brg)) * k, cy - r.nm * Math.cos(rad(r.brg)) * k]);
     const sc = c => { const [x, y] = corners[c]; let n = 0;
       for (const q of pts) if (q[0] > x - 14 && q[0] < x + bw + 14 && q[1] > y - 14 && q[1] < y + bh + 14) n++;
       if (cx > x && cx < x + bw && cy > y && cy < y + bh) n += 3;
+      for (const hb of NAV.hits || []) if (hb.l < x + bw && hb.r > x && hb.t < y + bh && hb.b > y) n += 2;   // airfield labels from the last draw
       return n + (c === NAV.insetAt ? -0.5 : 0) + (c === 'BL' ? 0.4 : 0); };
     let best = allowed[0], bs = 1e9;
     for (const c of allowed) { const v = sc(c); if (v < bs) { bs = v; best = c; } }
@@ -743,12 +756,25 @@ function drawDivMap(ref, rows, now) {
   const placed = []; let off = 0; NAV.hits = [];
   g.font = 'bold 12px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
   rows.forEach((r, i) => {
-    if (r.nm > R) { off++; return; }
+    if (r.nm > R) {
+      off++;
+      if (isT(r.f) && !thumb) {          // keep pointing at the chosen destination even when it is off the map
+        const ex = cx + Math.sin(rad(r.brg)) * rr, ey = cy - Math.cos(rad(r.brg)) * rr;
+        g.strokeStyle = 'rgba(124,252,154,.85)'; g.lineWidth = 2; g.setLineDash([5, 4]);
+        g.beginPath(); g.moveTo(cx, cy); g.lineTo(ex, ey); g.stroke(); g.setLineDash([]);
+        arrow(g, cx + Math.sin(rad(r.brg)) * (rr - 22), cy - Math.cos(rad(r.brg)) * (rr - 22), ex, ey, '#7CFC9A', 3);
+        const lt = `${r.f.id || String(r.f.n).slice(0, 10)} ${r.nm.toFixed(0)} nm`;
+        g.font = 'bold 12px system-ui,sans-serif'; g.textBaseline = 'middle';
+        const lw = g.measureText(lt).width, lx = Math.min(w - lw - 4, Math.max(4, ex - lw / 2 - Math.sin(rad(r.brg)) * lw / 2)), ly = Math.min(h - 8, Math.max(8, ey - Math.cos(rad(r.brg)) * 16));
+        g.fillStyle = 'rgba(10,16,30,.7)'; g.fillRect(lx - 2, ly - 8, lw + 4, 16); g.fillStyle = '#7CFC9A'; g.textAlign = 'left'; g.fillText(lt, lx, ly);
+      }
+      return;
+    }
     const x = cx + r.nm * Math.sin(rad(r.brg)) * k, y = cy - r.nm * Math.cos(rad(r.brg)) * k;
     const isTg = isT(r.f);
-    const col = isTg ? '#4dd0ff' : (tgt ? '#ffd166' : (i === 0 ? '#7CFC9A' : '#ffd166'));
+    const col = isTg ? '#7CFC9A' : '#ffd166';
     if (isTg || (!tgt && i === 0)) {
-      g.strokeStyle = isTg ? 'rgba(77,208,255,.8)' : 'rgba(124,252,154,.55)'; g.lineWidth = isTg ? 2 : 1.5; g.setLineDash([5, 4]);
+      g.strokeStyle = isTg ? 'rgba(124,252,154,.85)' : 'rgba(255,209,102,.55)'; g.lineWidth = isTg ? 2 : 1.5; g.setLineDash([5, 4]);
       g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
     }
     g.fillStyle = col; g.beginPath(); g.arc(x, y, isTg ? 7 : 5, 0, 2 * Math.PI); g.fill();
@@ -770,7 +796,7 @@ function drawDivMap(ref, rows, now) {
 
   // aircraft
   const l = S.last;
-  const hd = l && l.hdg != null && !isNaN(l.hdg) && l.spd > 2 ? l.hdg : null;
+  const hd = ref.est ? (ref.trk != null ? ref.trk : null) : (l && l.hdg != null && !isNaN(l.hdg) && l.spd > 2 ? l.hdg : null);   // dead reckoning: the track being flown, not the stale last-fix heading
   g.save(); g.translate(cx, cy); g.fillStyle = '#fff';
   g.beginPath();
   if (hd != null) { g.rotate(rad(hd)); g.moveTo(0, -10); g.lineTo(6, 7); g.lineTo(0, 3); g.lineTo(-6, 7); g.closePath(); }
@@ -781,10 +807,9 @@ function drawDivMap(ref, rows, now) {
   g.fillStyle = ref.est ? '#ff9a5c' : '#8fa0c0';
   g.fillText(ref.est ? 'est. position' : 'last fix', cx + 10, cy + 14);
 
-  g.textAlign = 'center'; g.textBaseline = 'top'; g.fillStyle = '#6f82a8';
-  g.fillText('NORTH UP', w / 2, 4);
-  g.textAlign = 'left';
-  if (off) { g.textBaseline = 'bottom'; g.fillText(`+${off} beyond ${R} nm`, 8, h - 6); }
+  g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = '#6f82a8';
+  g.fillText('NORTH UP', 8, 6);
+  if (off) g.fillText(`+${off} beyond ${R} nm`, 8, 22);
 }
 
 
@@ -843,7 +868,7 @@ fieldInfo('');
 navRender();
 
 // ---------- aircraft speeds ----------
-function loadSpeeds() { $('spCruise').value = Math.round(cfg.cruiseTas); }
+function loadSpeeds() { $('spCruise').value = Math.round(cfg.cruiseTas); $('spMph').textContent = '= ' + mphOf(cfg.cruiseTas) + ' mph'; }
 function saveSpeeds() {
   const v = parseFloat($('spCruise').value);
   cfg.cruiseTas = v >= 20 && v <= 250 ? v : DEFAULTS.cruiseTas; cfg.cruiseTol = 5;
@@ -852,4 +877,5 @@ function saveSpeeds() {
   navRender();
 }
 $('spCruise').addEventListener('change', saveSpeeds);
+$('spCruise').addEventListener('input', () => { const v = parseFloat($('spCruise').value); if (v > 0) $('spMph').textContent = '= ' + mphOf(v) + ' mph'; });
 loadSpeeds();

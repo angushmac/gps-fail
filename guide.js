@@ -201,7 +201,7 @@ function drCatchUp(a, now) {
 
 function drCurrent(now) {
   const d = GD.dr;
-  return d ? { lat: d.lat, lon: d.lon, dt: (now - d.t0) / 1000, unc: 0.3 + 0.1 * d.dist } : null;
+  return d ? { lat: d.lat, lon: d.lon, dt: (now - d.t0) / 1000, unc: 0.3 + 0.1 * d.dist, trk: d.v && d.v.trk != null ? d.v.trk : (GD.frozen && GD.frozen.trk != null ? GD.frozen.trk : null) } : null;
 }
 
 function drEstimate() {
@@ -357,23 +357,6 @@ function drawRose(cur, desired, trk) {
   g.font = 'bold 15px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = cur == null ? '#8fa0c0' : '#fff';
   g.fillText(cur == null ? 'NO HEADING' : 'HDG ' + p3(cur) + '°' + unitCh(), 8, 6);
   g.textAlign = 'right'; g.font = '11px system-ui,sans-serif'; g.fillStyle = '#6f82a8'; g.fillText('HEADING UP', w - 8, 8);
-  // wind triangle floats to the least busy part of the rose (away from heading, steer bug, north and track)
-  const bw = 132, bh = 124, busy = [0];
-  if (desired != null) busy.push(desired - base);
-  busy.push(-base); if (trk != null) busy.push(trk - base);
-  const cands = [180, 225, 135, 90, 270];
-  let best = 180, bs = -1;
-  for (const a of cands) {
-    if (a === 135 && !GD.thumbIsMap) { /* free */ }
-    if (a === 135 && GD.thumbIsMap) continue;
-    let md = 360; for (const b of busy) md = Math.min(md, Math.abs(angDiff(a - b)));
-    if (a === GD.windAt) md += 15;
-    if (md > bs) { bs = md; best = a; }
-  }
-  GD.windAt = best;
-  const rr = R * .5, bx = Math.max(4, Math.min(w - bw - 4, cx + Math.sin(rad(best)) * rr - bw / 2)), by = Math.max(24, Math.min(h - bh - 4, cy - Math.cos(rad(best)) * rr - bh / 2));
-  g.fillStyle = 'rgba(10,16,30,.7)'; g.fillRect(bx, by, bw, bh);
-  drawWindInset(g, bx, by, bw, bh);
 }
 
 function renderGuide(now) {
@@ -383,6 +366,8 @@ function renderGuide(now) {
   $('destBar').classList.toggle('none', !t);
   $('gTitle').textContent = t ? (t.id ? t.id + ' · ' : '') + t.n + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '') + frsLine(t) : 'No destination chosen: tap to choose';
   $('gMode').value = cfg.drMode || 'cruise';
+  if (t) { const g = freqGroups(t); $('radioDest').innerHTML = `<b>${esc(t.id || t.n)}</b> · Position help: ${g.pos.length ? esc(fq(g.pos)) : 'none listed'} · Landing: ${g.land.length ? esc(fq(g.land)) : 'none listed'}`; }
+  else $('radioDest').textContent = 'No destination chosen.';
   const pos = dr ? { lat: dr.lat, lon: dr.lon } : (l ? { lat: l.lat, lon: l.lon } : null);
   const u = unitCh();
 
@@ -404,7 +389,8 @@ function renderGuide(now) {
   $('stTrk').innerHTML = trkNow != null ? `${p3(toMagIf(trkNow))}°<small>${u}</small>` : '–';
   const altFt = l && l.alt != null ? Math.round(l.alt * FT + (cfg.altOff || 0)) : null;
   $('stAlt').textContent = altFt != null ? String(altFt) : '–';
-  $('stAltNote').textContent = cfg.altOff ? `takeoff corr ${cfg.altOff > 0 ? '+' : ''}${Math.round(cfg.altOff)} ft ` : '';
+  const te = t && t.e !== '' && t.e != null ? parseFloat(t.e) : NaN;
+  $('stAltNote').textContent = (altFt != null && isFinite(te) ? `${altFt - te >= 0 ? '+' : '−'}${Math.abs(Math.round(altFt - te))} ft vs ${t.id || t.n} ` : '') + (cfg.altOff ? `(takeoff corr ${cfg.altOff > 0 ? '+' : ''}${Math.round(cfg.altOff)} ft) ` : '');
 
   // ----- destination figures -----
   let steerT = null, gs = null, bad = '', r = null, cur = null, curSrc = '', desired = null;
@@ -453,6 +439,7 @@ function renderGuide(now) {
   $('stSpdLbl').textContent = dr ? 'Assumed speed' : 'GPS speed';
   $('stSpdLbl').className = 'tl' + (dr ? ' warn' : '');
   $('gGs').textContent = shown != null ? String(Math.round(fromKt(shown))) : '–';
+  $('stSpdAlt').textContent = shown != null ? (spdUnit() === 'kt' ? Math.round(shown * MPH) + ' mph' : Math.round(shown) + ' kt') : '';
   $('stSpdAuto').style.display = dr && userSpd() ? '' : 'none';
   $('gGsNote').textContent = dr ? (userSpd() ? 'set by you' : measuredMode ? 'last measured' : 'cruise + wind') : '';
 
@@ -470,14 +457,16 @@ function renderGuide(now) {
 }
 
 // ---------- wiring ----------
-$('divList').addEventListener('click', e => {
+function pickRow(e) {
   const b = e.target.closest('.dv[data-key]');
   if (!b) return;
   const f = FIELDS.find(x => (x.lat + ',' + x.lon) === b.dataset.key);
   if (!f) return;
   if (GD.target && GD.target.lat === f.lat && GD.target.lon === f.lon) { if (typeof closeChooser === 'function') closeChooser(); }
   else setTarget(f);
-});
+}
+$('divList').addEventListener('click', pickRow);
+$('allList').addEventListener('click', pickRow);
 $('gCancel').addEventListener('click', cancelTarget);
 // tap an airfield symbol or label on the map to go there
 $('divMap').addEventListener('click', e => {

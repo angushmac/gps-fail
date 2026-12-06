@@ -1,5 +1,5 @@
 'use strict';
-// v5.7a: views (set-up / flight / post-flight / chooser), menu, simulation gating, heading reference,
+// v5.7b: (v5.7a views) + data update, A-Z list, two-group frequencies. Views (set-up / flight / post-flight / chooser), menu, simulation gating, heading reference,
 // Android takeoff-elevation correction and the pre-flight check. Loaded last.
 S.simAllowed = false;
 const VIEW = { cur: 'setup', stage: 'rose', epi: false, prevRun: false, chooserOpen: false };
@@ -39,7 +39,7 @@ function openChooser() {
   closeMenu(); chooserRefresh(); navRender();
 }
 function closeChooser() { VIEW.chooserOpen = false; document.body.classList.remove('chooser'); }
-function onTargetSet() { chooserRefresh(); }
+function onTargetSet() { chooserRefresh(); allRender(); }
 function chooserRefresh() {
   const bad = S.running && S.level >= 2;
   $('chWarn').style.display = bad ? 'block' : 'none';
@@ -119,7 +119,7 @@ function postSummary() {
   const mins = S.startedAt ? (Date.now() - S.startedAt) / 60000 : 0;
   const sim = S.simAllowed ? 'allowed' : 'not allowed';
   $('postSum').innerHTML = `Duration ${Math.round(mins)} min · ${S.fixes} fixes · ${S.errors} errors<br>` +
-    `Fastest ground speed ${Math.round(S.maxGs || 0)} kt · Simulated failures ${sim}<br>` +
+    `Fastest ground speed ${ktm(S.maxGs || 0)} · Simulated failures ${sim}<br>` +
     (S.drNotes && S.drNotes.length ? esc(S.drNotes.slice(-3).join(' · ')) + '<br>' : '') +
     `<span class="note">The track is saved below. Download plain, or compare DR with GPS.</span>`;
 }
@@ -140,8 +140,10 @@ function preItems() {
   add(GD.comp.h != null, 'Compass', GD.comp.h != null ? `reading ${Math.round(GD.comp.h)}°` : 'not yet enabled: tap here, then keep the phone flat', 'compass');
   add(hasVar(), 'Magnetic variation', hasVar() ? `${cfg.magVar > 0 ? '+' : ''}${cfg.magVar}° (E +)` : 'not set: headings will be TRUE only', 'optCard');
   const dflt = cfg.cruiseTas === DEFAULTS.cruiseTas;
-  add(!dflt, 'Cruise IAS', dflt ? `still the default (${Math.round(cfg.cruiseTas)} kt): set yours` : `${Math.round(cfg.cruiseTas)} kt`, 'detAc');
+  add(!dflt, 'Cruise IAS', dflt ? `still the default (${ktm(cfg.cruiseTas)}): set yours` : ktm(cfg.cruiseTas), 'detAc');
   add(!!cfg.callsign, 'Callsign', cfg.callsign ? cfg.callsign : 'not set (used in the radio call)', 'detAc');
+  const au = Object.keys(DATASETS).filter(n => /^Auto /.test(n)).map(n => DATASETS[n].imported || 0), last = au.length ? Math.max(...au) : 0, ad = last ? (Date.now() - last) / 86400000 : null;
+  add(last ? ad < 28 : false, 'Airfield data update', last ? `${Math.round(ad)} day${Math.round(ad) === 1 ? '' : 's'} ago` : 'never updated: press Update airfield data when you have a connection', 'updCard');
   const nf = FIELDS.length, withF = FIELDS.filter(f => (f.frs && f.frs.length) || ff(f)).length;
   add(nf > 0, 'Airfields', nf ? `${nf} stored, ${withF} with a frequency` : 'none loaded: import a file', 'detFld');
   Object.keys(DATASETS).forEach(n => { const st = dsStatus(DATASETS[n]); add(!st.warn, 'Dataset ' + n, st.txt, 'detFld'); });
@@ -202,6 +204,81 @@ function viewTick() {
   menuSync(); suggTick();
   if (run) document.documentElement.style.setProperty('--sbh', Math.round($('status').getBoundingClientRect().bottom) + 'px');
 }
+// ---------- airfield data update (UK, France), merged over what is stored ----------
+const DATA_URL_DEFAULT = 'https://angushmac.github.io/gps-fail-data-refresher/data/index.json', UPD_R = 150;
+const dataUrl = () => { try { return localStorage.getItem('gpswatch.dataUrl') || DATA_URL_DEFAULT; } catch (e) { return DATA_URL_DEFAULT; } };
+$('updUrl').value = dataUrl();
+$('updUrl').addEventListener('change', () => { try { const v = $('updUrl').value.trim(); if (v) localStorage.setItem('gpswatch.dataUrl', v); else { localStorage.removeItem('gpswatch.dataUrl'); $('updUrl').value = DATA_URL_DEFAULT; } } catch (e) {} });
+function updStatus() {
+  const k = Object.keys(DATASETS).filter(n => /^Auto /.test(n));
+  $('updStatus').textContent = k.length ? k.map(n => { const d = DATASETS[n]; return `${n}: AIRAC ${d.airac || '?'}, ${d.count} airfields, updated ${new Date(d.imported).toLocaleDateString()}`; }).join(' · ') : 'Not updated yet. Press the button below with a data connection.';
+}
+const posNow = () => new Promise(res => {
+  if (S.last) return res({ lat: S.last.lat, lon: S.last.lon });
+  if (!navigator.geolocation) return res(null);
+  navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lon: p.coords.longitude }), () => res(null), { timeout: 8000, maximumAge: 600000 });
+});
+const inBox = (p, bb) => { const dl = UPD_R / 60, dn = UPD_R / 60 / Math.max(0.2, Math.cos(rad(p.lat))); return p.lat >= bb[0] - dl && p.lat <= bb[2] + dl && p.lon >= bb[1] - dn && p.lon <= bb[3] + dn; };
+async function updateData() {
+  const info = $('updInfo'), btn = $('btnUpdate');
+  if (navigator.onLine === false) { info.textContent = 'No data connection: try again when you have wifi or mobile data.'; return; }
+  btn.disabled = true; info.textContent = 'Finding your position…';
+  try {
+    const pts = [], a = await posNow(); if (a) pts.push(a);
+    if (GD.target) pts.push({ lat: GD.target.lat, lon: GD.target.lon });
+    if (!pts.length) { info.textContent = 'No start point or destination yet: allow location, or choose a destination first.'; return; }
+    const idx = await (await fetch(dataUrl(), { cache: 'no-store' })).json();
+    if (!idx || idx.schema !== 'gps-fail-index/1' || !Array.isArray(idx.files)) throw new Error('that address is not an airfield index');
+    const want = idx.files.filter(f => pts.some(p => inBox(p, f.bbox)));
+    if (!want.length) { info.textContent = 'No data covers your start point or destination yet (UK and France only).'; return; }
+    const base = dataUrl().replace(/[^\/]*$/, ''), idOf = f => String(f.id || '').toUpperCase();
+    snapshotForUndo('before data update');
+    let added = 0, updated = 0, kept = 0, bad = 0;
+    for (const f of want) {
+      info.textContent = 'Downloading ' + f.country + '…';
+      const doc = await (await fetch(base + f.file, { cache: 'no-store' })).json();
+      const r = parseDatasetJSON(doc); bad += r.bad;
+      const near = r.out.filter(x => pts.some(p => distBrg(p.lat, p.lon, x.lat, x.lon).nm <= UPD_R));
+      const byId = new Map(); FIELDS.forEach((x, i) => { if (x.id) byId.set(idOf(x), i); });
+      for (const nf of near) {
+        const k = idOf(nf);
+        if (k && byId.has(k)) { if (FIELDS[byId.get(k)].m) { kept++; continue; } FIELDS[byId.get(k)] = nf; updated++; }
+        else { FIELDS.push(nf); if (k) byId.set(k, FIELDS.length - 1); added++; }
+      }
+      DATASETS[r.meta.name] = { source: r.meta.source, airac: r.meta.airac, from: r.meta.from, to: r.meta.to, count: FIELDS.filter(x => x.ds === r.meta.name).length, imported: Date.now() };
+    }
+    saveDatasets();
+    const ok = saveFields();
+    info.textContent = (ok ? `Done: ${updated} updated, ${added} added, ${kept} of yours left as they were.` : 'Downloaded, but this browser would not store it all.') + (bad ? ` ${bad} invalid value(s) ignored.` : '') + ' Nothing was deleted.';
+    updStatus(); allRender(); navRender(); preSig = ''; preRender();
+  } catch (e) { info.textContent = 'Update failed: ' + e.message; }
+  finally { btn.disabled = false; }
+}
+$('btnUpdate').addEventListener('click', updateData);
+updStatus();
+
+// ---------- all airfields, A-Z with search ----------
+const ALL = { n: 100 };
+function allRender() {
+  if (!$('allDet').open) return;
+  const q = $('allQ').value.trim().toLowerCase(), now = Date.now(), ref = S.running ? refPosition(now) : null, tg = GD.target;
+  const arr = FIELDS.filter(f => !q || ((f.n || '') + ' ' + (f.id || '')).toLowerCase().includes(q))
+    .sort((a, b) => String(a.n || a.id).localeCompare(String(b.n || b.id), 'en', { sensitivity: 'base' }));
+  $('allCnt').textContent = `(${FIELDS.length})`;
+  const show = arr.slice(0, ALL.n);
+  $('allList').innerHTML = show.map(f => {
+    const sel = tg && tg.lat === f.lat && tg.lon === f.lon, d = ref ? distBrg(ref.lat, ref.lon, f.lat, f.lon) : null, tt = trustTag(f);
+    return `<div class="dv${sel ? ' sel' : ''}" data-key="${f.lat},${f.lon}"><div class="dh"><b>${esc(f.id || '')}</b> ${esc(f.n || '')}</div>` +
+      `<div class="dd">${d ? d.nm.toFixed(1) + ' nm · bearing ' + p3(d.brg) + '°T · ' : ''}${f.e != null && f.e !== '' ? 'elev ' + esc(f.e) + ' ft' : ''}${f.ppr ? ' · PPR' : ''}${esc(frsLine(f))}${tt ? ' · ' + esc(tt) : ''}</div>` +
+      `<div class="gobtn">${sel ? 'Going here: tap to keep' : 'Go to ' + esc(f.id || f.n)}</div></div>`;
+  }).join('') || '<div class="note">No airfields match.</div>';
+  $('allMore').style.display = arr.length > ALL.n ? '' : 'none';
+  $('allMore').textContent = `Show more (${arr.length - ALL.n} left)`;
+}
+$('allDet').addEventListener('toggle', allRender);
+$('allQ').addEventListener('input', () => { ALL.n = 100; allRender(); });
+$('allMore').addEventListener('click', () => { ALL.n += 150; allRender(); });
+
 setInterval(viewTick, 1000);
 setInterval(preRender, 2000);
 setSimUi(); refUi(); applyStage(); preRender();

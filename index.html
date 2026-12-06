@@ -278,7 +278,7 @@
 </head>
 <body class="v-setup">
 <header>
-  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7a (branch)</small></h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7b (branch)</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
@@ -307,6 +307,12 @@
       </select></div>
   </div>
 
+  <div class="card" id="updCard"><h2>Airfield data</h2>
+    <div class="note" id="updStatus">Not updated yet.</div>
+    <button id="btnUpdate" class="sec" style="width:100%;margin:8px 0">Update airfield data (needs data connection)</button>
+    <div class="note" id="updInfo"></div>
+    <details><summary>Data source address</summary><input id="updUrl" type="url" style="width:100%;margin-top:6px"><div class="note">Update fetches airfields within 150 nm of where you are and of your chosen destination. It adds and updates; it never deletes, and your own entries are kept. "Undo last import" is under Airfields.</div></details>
+  </div>
   <button id="bigStart" class="">Start</button>
   <button id="btnTracksOpen" class="sec" style="width:100%;margin-bottom:8px">Saved tracks and analysis ▸</button>
 
@@ -338,7 +344,7 @@
   </div>
   <div class="note" style="margin:12px 0 4px">Cruise speed</div>
   <div class="sp">
-    <label>Cruise IAS (kt)<input id="spCruise" type="number" inputmode="numeric" min="20" max="250"></label>
+    <label>Cruise IAS (kt) <small id="spMph" style="color:var(--dim)"></small><input id="spCruise" type="number" inputmode="numeric" min="20" max="250"></label>
   </div>
 </details>
 
@@ -383,7 +389,7 @@
 </details>
 
 
-  <p class="note">GPS FAIL v5.7a (branch from v5.6g)</p>
+  <p class="note">GPS FAIL v5.7b (branch from v5.6g)</p>
 <details><summary>About this app: advisory only</summary>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
@@ -420,13 +426,15 @@
     <div class="t" id="tTime"><div class="tl">Time to go</div><div class="tv"><span id="gTime">–</span></div><div class="tn" id="gEta"></div></div>
     <div class="t" id="tSpd"><div class="tl" id="stSpdLbl">GPS speed</div>
       <div class="tv"><span><button id="stSpdDn" class="sec" aria-label="Slower by 5">−5</button></span><span class="val"><span id="gGs">–</span> <button id="stSpdUnit" aria-label="Tap to switch kt / mph">kt</button></span><span><button id="stSpdUp" class="sec" aria-label="Faster by 5">+5</button></span></div>
-      <div class="tn"><span id="gGsNote"></span> <button id="stSpdAuto">auto</button></div></div>
+      <div class="tn"><span id="stSpdAlt"></span> <span id="gGsNote"></span> <button id="stSpdAuto">auto</button></div></div>
     <div class="t" id="tTrk"><div class="tl" id="stTrkLbl">Track · GPS</div><div class="tv"><span id="stTrk">–</span></div><div class="tn" id="stTrkNote"></div></div>
     <div class="t" id="tSteer"><div class="tl" id="stSteerLbl">Steer</div><div class="tv"><span id="gSteer">–</span></div><div id="gTurn"></div></div>
     <div class="t" id="tAlt"><div class="tl">GPS altitude</div><div class="tv"><span id="stAlt">–</span> <small>ft</small></div><div class="tn"><span id="stAltNote"></span><button id="stAltSet" class="sec">Set takeoff elevation</button></div></div>
   </div>
   <div id="radioBar"><button id="radioToggle"><span>RADIO</span><span id="radioFreq">121.500</span><span id="radioArrow">▾</span></button>
     <div id="radioBody">
+      <div class="note" id="radioDest"></div>
+      <div class="note" id="radioWarn" style="color:#ffd166">Frequencies and airfield data may be out of date. Check the current AIP and NOTAMs.</div>
       <div id="freqBar"><button id="fbOne" class="fb"><span class="fl" id="fbName">Distress &amp; Diversion</span><span class="fv" id="fbVal">121.500</span><span class="fs" id="fbSw">tap to switch</span></button></div>
       <details id="callDet">
   <summary>Radio call (read-out)</summary>
@@ -493,6 +501,9 @@
   <button id="sugg" style="display:none"></button>
   <div class="note" id="divHdr"></div>
   <div id="divList"></div>
+  <details id="allDet"><summary>All airfields A–Z <span id="allCnt"></span></summary>
+    <input id="allQ" type="search" placeholder="Search name or code" autocomplete="off">
+    <div id="allList"></div><button id="allMore" class="sec" style="width:100%;display:none">Show more</button></details>
   <div id="chBtns"><button id="chDone" class="primary">Done</button><button id="chRadio" class="sec">Radio ▸</button><button id="gCancel" class="sec">Cancel destination</button></div>
 </div>
 
@@ -521,6 +532,7 @@
     <button id="ovFld"><span class="ol">Divert to</span><span class="of" id="ovFq">–</span></button>
     <div id="ovDis"><button id="ovClose">✕ Dismiss Radio</button><div id="ovAf"></div></div>
   </div>
+  <div class="note" style="color:#ffd166;margin:6px 0">Frequencies and airfield data may be out of date. Check the current AIP and NOTAMs.</div>
   <div id="ovTxt"></div>
   <button id="ovEdit" class="sec mini" style="margin-top:8px">Edit this text…</button>
 </div>
