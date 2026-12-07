@@ -316,12 +316,12 @@ $('stSpdUnit').addEventListener('click', () => { $('stSpdUnit').textContent = sp
 try { const u = localStorage.getItem('gpswatch.spdUnit'); if (u === 'mph' || u === 'kt') $('stSpdUnit').textContent = u; } catch (e) {}
 
 // ---------- guidance display ----------
-// Compass rose (heading-up). cur = current heading, desired = heading to steer, trk = ground track (all in the display unit, or null).
+// Compass rose (heading-up). cur = current heading, desired = heading to fly, trk = ground track (all in the display unit, or null).
 function drawRose(cur, desired, trk) {
   const cv = $('rose'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return;
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-  const g = cv.getContext('2d'), thumb = Math.min(w, h) < 220;
+  const g = cv.getContext('2d'), thumb = Math.min(w, h) < 150;
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.setLineDash([]); g.clearRect(0, 0, w, h);
   g.fillStyle = '#0e1626'; g.fillRect(0, 0, w, h);
   const cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - (thumb ? 12 : 30), base = cur == null ? 0 : cur;
@@ -404,7 +404,7 @@ function renderGuide(now) {
   if (ok) { cur = w360(toTrue(GD.comp.h) + (measuredMode ? GD.cOffT : GD.cOffH)); curSrc = 'phone compass'; }
   else if (!dr && m) { cur = m.trk; curSrc = 'GPS track'; if (r) desired = r.brg; }
 
-  $('stSteerLbl').textContent = 'Steer · ' + (useMag() ? 'magnetic' : 'true') + (measuredMode ? ' (track)' : '');
+  $('stSteerLbl').textContent = 'Heading · ' + (useMag() ? 'magnetic' : 'true') + (measuredMode ? ' (track)' : '');
   $('gSteer').innerHTML = steerT == null ? '–' : `${p3(toMagIf(steerT))}°<small>${u}</small>`;
   let turn = '', col = '';
   if (!t) turn = '';

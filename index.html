@@ -211,44 +211,47 @@
   #btnCallJump{position:static;transform:none;width:66px;padding:8px 0;font-size:13px;margin:0}
   #testBar{display:none;background:#7a1f1f;border:2px solid #ff8a8a;border-radius:10px;padding:8px;text-align:center;font-weight:800;margin:6px 0;cursor:pointer}
   /* flight view */
-  #stage{position:relative;width:100%;height:min(calc(100vw - 24px),37vh);min-height:230px;margin:6px 0}
+  #flyMain{display:flex;flex-direction:column;height:calc(100vh - var(--sbh,84px) - 10px);height:calc(100dvh - var(--sbh,84px) - 10px);min-height:400px}
+  #flyMain>*{flex:none}
+  #stage{position:relative;width:100%;flex:1 1 0!important;min-height:120px;margin:4px 0}
   .pane{position:absolute;background:#0e1626;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
   .pane canvas{width:100%!important;height:100%!important;display:block}
   #stage.roseMain #paneRose,#stage.mapMain #paneMap{inset:0;z-index:1}
-  #stage.roseMain #paneMap,#stage.mapMain #paneRose{right:6px;bottom:6px;width:112px;height:112px;z-index:5;border:2px solid #4dd0ff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.6)}
+  #stage.roseMain #paneMap,#stage.mapMain #paneRose{right:6px;bottom:6px;height:min(112px,48%);aspect-ratio:1/1;z-index:5;border:2px solid #4dd0ff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.6)}
   #stage .thumbHint{display:none}
   #stage.roseMain #paneMap .mapctl,#stage.mapMain #paneRose .mapctl{display:none}
   .mapctl{position:absolute;left:6px;bottom:6px;display:flex;gap:6px;align-items:center;z-index:3}
   .mapctl button{flex:none;width:46px;height:40px;padding:0;font-size:22px;background:rgba(19,28,46,.9);border:1px solid var(--line)}
   .mapctl #mapRng{background:rgba(19,28,46,.9);border-radius:8px;padding:6px 8px;font-size:13px;min-width:0}
-  #destBar{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 10px;margin:6px 0;cursor:pointer}
+  #destBar{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:5px 10px;margin:4px 0;cursor:pointer}
   #destBar #gTitle{flex:1;font-weight:700;font-size:15px;line-height:1.25}
   #destBar.none #gTitle{color:var(--dim);font-weight:600}
   #destBar #gComp{flex:none;width:auto;padding:6px 10px;font-size:13px;margin:0}
-  #strip{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
-  #strip .t{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px 10px 5px;min-height:56px}
+  #strip{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:4px 0}
+  #strip .t{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:2px 10px 3px;min-height:46px}
   #strip .tl{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
   #strip .tl.warn{color:#ffd166}
-  #strip .tv{font-size:27px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+  #strip .tv{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
   #strip .tv small{font-size:13px;color:var(--dim);font-weight:600}
   #strip .tn{font-size:12px;color:var(--dim);line-height:1.2;min-height:14px}
   #tSpd .tv{display:flex;align-items:center;justify-content:space-between;gap:4px}
-  #tSpd .tv button{width:54px;height:44px;padding:0;font-size:21px;flex:none}
+  #tSpd .tv button{width:50px;height:36px;padding:0;font-size:21px;flex:none}
   #tSpd .tv .val{flex:1;display:flex;align-items:baseline;justify-content:center;gap:3px;white-space:nowrap}
   #tSpd:not(.asm) #stSpdDn,#tSpd:not(.asm) #stSpdUp{visibility:hidden}
   #stSpdUnit{background:none;border:none;color:var(--dim);font-size:12px;font-weight:700;padding:2px 4px;flex:none;width:auto}
   #stSpdAuto{background:none;border:none;color:#4dd0ff;font-size:12px;font-weight:700;padding:0 4px;width:auto;flex:none;display:none}
   #gTurn{font-size:14px;font-weight:800;line-height:1.2}
   #stAltSet{width:auto;padding:2px 8px;font-size:12px;margin-top:2px;display:none}
-  #radioBar{margin:6px 0}
-  #radioToggle{width:100%;text-align:left;display:flex;justify-content:space-between;background:#c62828;border:2px solid #fff;padding:10px 12px;font-size:17px}
-  #radioToggle.fld{background:#2e8b2a}
+  #radioBar{margin:4px 0}
+  #radioToggle{width:100%;text-align:left;display:flex;justify-content:space-between;background:#16233c;border:1px solid var(--line);color:var(--dim);padding:6px 12px;font-size:14px}
+  #radioToggle.fail{background:#c62828;border:2px solid #fff;color:#fff;font-size:16px;padding:7px 12px}
+  body:not(.gpsfail) #btnCallJump{opacity:.5}
   #radioBody{display:none;margin-top:6px}
   #radioBar.open #radioBody{display:block}
   #radioBody #callDet>summary{display:none}
   #radioBody #callDet{border:none;padding:0;background:none;margin:0}
-  #flyBtns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:6px 0}
-  #flyBtns button{padding:13px 4px;font-size:16px}
+  #flyBtns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:4px 0}
+  #flyBtns button{padding:10px 4px;font-size:16px}
   #moreDet .m,#moreDet .card{margin-top:8px}
   #moreDet .grid{margin:6px 0}
   #legacy{display:none}
@@ -259,6 +262,22 @@
   #chWarn{background:#2a0f0f;border:2px solid #e5484d;border-radius:10px;padding:8px 10px;font-weight:700;margin:6px 0;display:none}
   #chBtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
   #chBtns button.primary{grid-column:1/-1;background:#2e8b2a;padding:16px;font-size:19px}
+  /* failure check (view e, first screen) */
+  #vCheck{display:none;position:fixed;left:50%;transform:translateX(-50%);width:100%;max-width:640px;top:var(--sbh,96px);bottom:0;z-index:46;background:var(--bg);overflow:auto;padding:8px 12px max(16px,env(safe-area-inset-bottom));border-top:2px solid #ff9a5c}
+  body.check #vCheck{display:block}
+  #vCheck h2{font-size:18px;margin:4px 0;color:var(--txt);text-transform:none;letter-spacing:0}
+  .ck{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0}
+  .ck.done{border-color:#2e8b2a}
+  .ck .ct{font-weight:700;font-size:15px}
+  .ck .ct b{display:inline-block;width:22px;color:var(--dim)}
+  .ck.done .ct b{color:#7CFC9A}
+  .ck button{margin-top:6px}
+  .spdrow{display:flex;align-items:center;gap:8px;margin:6px 0}
+  .spdrow button{width:64px;height:48px;font-size:22px;margin:0}
+  #ckSpd,#ckW{flex:1;text-align:center;font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+  #ckW{text-align:left;font-size:22px}
+  .ck .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #vCheck .primary{width:100%;background:#12506b;border:2px solid #4dd0ff;padding:16px;font-size:17px;margin:10px 0}
   /* menu sheet */
   #menu{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:640px;z-index:80;background:#10192b;border-top:3px solid #4dd0ff;padding:12px 12px max(16px,env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.7)}
   #menu button{width:100%;margin:5px 0;display:block}
@@ -278,7 +297,7 @@
 </head>
 <body class="v-setup">
 <header>
-  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7b (branch)</small></h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7c (branch)</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
@@ -310,6 +329,7 @@
   <div class="card" id="updCard"><h2>Airfield data</h2>
     <div class="note" id="updStatus">Not updated yet.</div>
     <button id="btnUpdate" class="sec" style="width:100%;margin:8px 0">Update airfield data (needs data connection)</button>
+    <button id="btnTidy" class="sec" style="width:100%;margin:0 0 8px">Tidy: remove downloaded airfields beyond 150 nm</button>
     <div class="note" id="updInfo"></div>
     <details><summary>Data source address</summary><input id="updUrl" type="url" style="width:100%;margin-top:6px"><div class="note">Update fetches airfields within 150 nm of where you are and of your chosen destination. It adds and updates; it never deletes, and your own entries are kept. "Undo last import" is under Airfields.</div></details>
   </div>
@@ -389,7 +409,7 @@
 </details>
 
 
-  <p class="note">GPS FAIL v5.7b (branch from v5.6g)</p>
+  <p class="note">GPS FAIL v5.7c (branch from v5.6g)</p>
 <details><summary>About this app: advisory only</summary>
 <p class="note">
   Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
@@ -402,7 +422,7 @@
 <details><summary>Map, speed and dead reckoning: limitations</summary>
 <p class="note">
   Map and airfield list: north up, aircraft (or its dead-reckoned position) at the centre; the dashed ring is half
-  the range shown. Steering headings use your cruise speed (entered as IAS, converted to TAS for altitude) and the
+  the range shown. Headings to fly use your cruise speed (entered as IAS, converted to TAS for altitude) and the
   latest wind estimate, or calm air if there is none. The wind estimate assumes aeroplane speeds and is shown only
   above about 50 mph ground speed. Dead reckoning relies on the phone being held flat with its top pointing forward,
   and its error grows with time. Check each airfield's status, runway, PPR and frequency against current
@@ -414,7 +434,7 @@
 </div>
 
 <!-- ================= B / C. FLIGHT ================= -->
-<div id="vFly" class="view">
+<div id="vFly" class="view"><div id="flyMain">
   <div id="destBar" class="none"><span id="gTitle">No destination chosen: tap to choose</span><button id="gComp" class="sec">Enable compass</button></div>
   <div id="stage" class="roseMain">
     <div class="pane" id="paneRose"><canvas id="rose" aria-label="Compass rose"></canvas></div>
@@ -428,7 +448,7 @@
       <div class="tv"><span><button id="stSpdDn" class="sec" aria-label="Slower by 5">−5</button></span><span class="val"><span id="gGs">–</span> <button id="stSpdUnit" aria-label="Tap to switch kt / mph">kt</button></span><span><button id="stSpdUp" class="sec" aria-label="Faster by 5">+5</button></span></div>
       <div class="tn"><span id="stSpdAlt"></span> <span id="gGsNote"></span> <button id="stSpdAuto">auto</button></div></div>
     <div class="t" id="tTrk"><div class="tl" id="stTrkLbl">Track · GPS</div><div class="tv"><span id="stTrk">–</span></div><div class="tn" id="stTrkNote"></div></div>
-    <div class="t" id="tSteer"><div class="tl" id="stSteerLbl">Steer</div><div class="tv"><span id="gSteer">–</span></div><div id="gTurn"></div></div>
+    <div class="t" id="tSteer"><div class="tl" id="stSteerLbl">Heading</div><div class="tv"><span id="gSteer">–</span></div><div id="gTurn"></div></div>
     <div class="t" id="tAlt"><div class="tl">GPS altitude</div><div class="tv"><span id="stAlt">–</span> <small>ft</small></div><div class="tn"><span id="stAltNote"></span><button id="stAltSet" class="sec">Set takeoff elevation</button></div></div>
   </div>
   <div id="radioBar"><button id="radioToggle"><span>RADIO</span><span id="radioFreq">121.500</span><span id="radioArrow">▾</span></button>
@@ -454,6 +474,7 @@
 
     </div></div>
   <div id="flyBtns"><button id="btnMenu" class="sec">☰ Menu</button><button id="btnDivert" class="grass">Divert</button><button id="btnStop" class="stop">Stop</button></div>
+  </div><!-- /flyMain -->
   <details id="moreDet"><summary>More data, wind and event log</summary>
     <div class="note" id="gNow"></div>
     <div class="grid">
@@ -497,14 +518,30 @@
 <!-- ================= E. DESTINATION CHOOSER ================= -->
 <div id="vChoose">
   <h2 id="chTitle">Choose a diversion airfield</h2>
+  <div class="note" id="chHint"></div>
+  <button id="homeGo" class="sec" style="display:none;width:100%;margin:6px 0"></button>
   <div id="chWarn">GPS problem: suggest using the aircraft's non-GPS navigation, and treat this phone's position as advisory only.</div>
   <button id="sugg" style="display:none"></button>
   <div class="note" id="divHdr"></div>
+  <label class="note" style="display:block;margin:4px 0"><input type="checkbox" id="chAll"> Show all strips on the map and nearest list (unverified, no frequency)</label>
   <div id="divList"></div>
   <details id="allDet"><summary>All airfields A–Z <span id="allCnt"></span></summary>
     <input id="allQ" type="search" placeholder="Search name or code" autocomplete="off">
     <div id="allList"></div><button id="allMore" class="sec" style="width:100%;display:none">Show more</button></details>
-  <div id="chBtns"><button id="chDone" class="primary">Done</button><button id="chRadio" class="sec">Radio ▸</button><button id="gCancel" class="sec">Cancel destination</button></div>
+  <div id="chBtns"><button id="chDone" class="primary">Done</button><button id="chRadio" class="sec">Radio ▸</button><button id="gCancel" class="sec">Cancel destination</button>
+    <button id="chHome" class="sec" style="grid-column:1/-1">★ Make the selected airfield my home base</button></div>
+</div>
+
+<!-- ================= GPS FAILURE CHECK ================= -->
+<div id="vCheck">
+  <h2>GPS problem: check these 3 things</h2>
+  <div class="ck" id="ckA"><div class="ct"><b id="ckAm">○</b> 1 · Hold the phone FLAT, top pointing exactly forward</div><div class="note" id="ckAt"></div><button id="ckAcomp" class="sec" style="display:none">Enable compass</button></div>
+  <div class="ck" id="ckB"><div class="ct"><b id="ckBm">○</b> 2 · Speed you are flying</div>
+    <div class="spdrow"><button id="ckDn" class="sec">−5</button><div id="ckSpd">–</div><button id="ckUp" class="sec">+5</button></div>
+    <div class="note" id="ckBt"></div><button id="ckBok" class="sec">Speed is right</button></div>
+  <div class="ck" id="ckC"><div class="ct"><b id="ckCm">○</b> 3 · Wind being used</div><div id="ckW">–</div><div class="note" id="ckCt"></div>
+    <div class="two"><button id="ckCok" class="sec">Wind is reasonable</button><button id="ckCcalm" class="sec">Assume calm</button></div></div>
+  <button id="ckNext" class="primary">Next: confirm destination or choose a diversion ▸</button>
 </div>
 
 <div id="menu" role="dialog" aria-label="Menu">

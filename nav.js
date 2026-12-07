@@ -103,7 +103,7 @@ function speedBasis(altFt) {
 // ---------- per-fix hook ----------
 function navReset() {
   NAV.vel = []; NAV.alt = []; NAV.vs = null; NAV.wind = null; NAV.windN = 0; NAV.lastCalc = 0;
-  NAV.autoPhase = 'cruise'; NAV.phase = NAV.override || 'cruise';
+  NAV.autoPhase = 'cruise'; NAV.phase = NAV.override || 'cruise'; NAV.windLock = false;
 }
 
 function navOnFix(p, now) {
@@ -146,6 +146,7 @@ function updatePhase(now, alt) {
 // Ground velocity vectors g_i = TAS_i * (unit heading) + wind. Least-squares fit of wind w so that
 // |g_i - w| = TAS_i, with a weak prior towards the previous estimate to stay stable on straight legs.
 function calcWind(now) {
+  if (NAV.windLock) return;   // pilot chose "assume calm"
   const cur = S.last, curAlt = cur && cur.alt != null ? cur.alt : null;
   const climbing = NAV.phase === 'climb' || NAV.phase === 'descent';
   // Level flight: cruise samples from the last 15 min at the fixed cruise TAS, recent ones weighted more.
@@ -222,12 +223,17 @@ function refPosition(now) {
 }
 
 // ---------- diversions ----------
+// A likely diversion candidate: yours, dated (verified), or has a radio frequency. Unlisted strips stay out of the map and
+// the nearest list unless "Show all strips" is on (they are always in the A-Z list). If fewer than 3 candidates are in
+// range, the rest are included so the list is never empty.
+const isCand = f => !!(f.m || f.vd || ff(f) || (f.frs && f.frs.length));
 function nearestFields(ref, radiusNm, count) {
-  const out = [];
+  const all = [], cand = [];
   for (const f of FIELDS) {
     const r = distBrg(ref.lat, ref.lon, f.lat, f.lon);
-    if (r.nm <= radiusNm) out.push({ f, nm: r.nm, brg: r.brg });
+    if (r.nm <= radiusNm) { const o = { f, nm: r.nm, brg: r.brg }; all.push(o); if (isCand(f)) cand.push(o); }
   }
+  const out = cfg.showAll || cand.length < 3 ? all : cand;
   out.sort((a, b) => a.nm - b.nm);
   return out.slice(0, count);
 }
@@ -260,7 +266,7 @@ function renderDiv(now) {
   if (list.dataset.sig !== sig) {
     list.innerHTML = rows.map((r, i) => `<div class="dv" data-key="${keys[i]}">` +
       `<div class="dh"><span class="dn"></span>. <b class="di"></b> <span class="dnm"></span></div>` +
-      `<div class="dd"><span class="d1"></span> nm · bearing <span class="d2"></span>°T · <b>steer <span class="d3"></span></b> · ~<span class="d4"></span> min<span class="d5"></span><b class="d6"></b></div>` +
+      `<div class="dd"><span class="d1"></span> nm · bearing <span class="d2"></span>°T · <b>heading <span class="d3"></span></b> · ~<span class="d4"></span> min<span class="d5"></span><b class="d6"></b></div>` +
       `<div class="gobtn">Go to</div></div>`).join('') + '<div class="note" data-foot></div>';
     list.dataset.sig = sig;
   }
@@ -682,7 +688,7 @@ function drawDivMap(ref, rows, now) {
   const R = !isNaN(sel) ? sel : niceRange(far * 1.12);
   NAV.lastR = R; $('mapRng').textContent = fmtNm(R) + ' nm';
   $('mapIn').disabled = R <= MAP_STEPS[0]; $('mapOut').disabled = R >= MAP_STEPS[MAP_STEPS.length - 1];
-  const thumb = Math.min(w, h) < 220;
+  const thumb = Math.min(w, h) < 150;
   const cx = w / 2, cy = h / 2, rr = Math.min(w, h) / 2 - (thumb ? 4 : 26), k = rr / R;
   g.fillStyle = '#0e1626'; g.fillRect(0, 0, w, h);
 

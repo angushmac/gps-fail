@@ -1,5 +1,5 @@
 'use strict';
-// v5.7b: (v5.7a views) + data update, A-Z list, two-group frequencies. Views (set-up / flight / post-flight / chooser), menu, simulation gating, heading reference,
+// v5.7c: (v5.7a views) + data update, A-Z list, two-group frequencies. Views (set-up / flight / post-flight / chooser), menu, simulation gating, heading reference,
 // Android takeoff-elevation correction and the pre-flight check. Loaded last.
 S.simAllowed = false;
 const VIEW = { cur: 'setup', stage: 'rose', epi: false, prevRun: false, chooserOpen: false };
@@ -10,10 +10,10 @@ function setView(v) {
   VIEW.cur = v;
   document.body.classList.remove('v-setup', 'v-fly', 'v-post');
   document.body.classList.add('v-' + v);
-  if (v !== 'fly') closeChooser();
+  if (v !== 'fly') { closeChooser(); closeCheck(); }
   closeMenu();
   window.scrollTo(0, 0);
-  if (v === 'fly') { applyStage(); setTimeout(() => { renderGuide(Date.now()); navRender(); }, 50); }
+  if (v === 'fly') { document.documentElement.style.setProperty('--sbh', Math.round($('status').getBoundingClientRect().bottom) + 'px'); applyStage(); setTimeout(() => { renderGuide(Date.now()); navRender(); }, 50); }
 }
 function applyStage() {
   const st = $('stage'), map = VIEW.stage === 'map';
@@ -42,12 +42,57 @@ function closeChooser() { VIEW.chooserOpen = false; document.body.classList.remo
 function onTargetSet() { chooserRefresh(); allRender(); }
 function chooserRefresh() {
   const bad = S.running && S.level >= 2;
+  $('chHint').textContent = bad ? 'Confirm your original destination, or pick a diversion. Use Radio if you need to call.' :
+    GD.target ? 'Keep this destination, or choose another. For a local flight, choose your home base.' :
+    'Where are you heading? For a local flight, choose your home base. You can change it later from the destination bar.';
+  const hm = cfg.home; $('homeGo').style.display = hm ? '' : 'none';
+  if (hm) $('homeGo').textContent = '★ Home base: ' + (hm.id ? hm.id + ' · ' : '') + hm.n;
+  $('chAll').checked = !!cfg.showAll; $('chHome').style.display = GD.target ? '' : 'none';
   $('chWarn').style.display = bad ? 'block' : 'none';
   $('chTitle').textContent = GD.target ? 'Confirm or change destination' : (bad ? 'Choose a diversion airfield' : 'Choose a destination');
   $('gCancel').style.display = GD.target ? '' : 'none';
-  $('chDone').textContent = GD.target ? 'Keep ' + (GD.target.id || GD.target.n) + ' and close' : 'Close';
+  $('chDone').textContent = GD.target ? 'Keep ' + (GD.target.id || GD.target.n) + ' and close' : (bad ? 'Close' : 'No destination: just monitor');
 }
 $('chDone').addEventListener('click', closeChooser);
+$('chAll').addEventListener('change', () => { cfg.showAll = $('chAll').checked; saveCfg(); navRender(); });
+$('homeGo').addEventListener('click', () => { if (cfg.home) setTarget(cfg.home); });
+$('chHome').addEventListener('click', () => {
+  const t = GD.target; if (!t) return;
+  cfg.home = { id: t.id, n: t.n, lat: t.lat, lon: t.lon, e: t.e, fr: t.fr, frs: t.frs, cat: t.cat }; saveCfg(); chooserRefresh(); showMsg('Home base set to ' + (t.id || t.n));
+});
+
+// ---------- GPS failure check (first screen of view e): flat compass, speed, wind, then on to the chooser ----------
+VIEW.chk = { spd: false, wind: false };
+function openCheck() {
+  if (!S.running) return;
+  document.documentElement.style.setProperty('--sbh', Math.max(0, Math.round($('status').getBoundingClientRect().bottom)) + 'px');
+  VIEW.chk = { spd: false, wind: false }; document.body.classList.add('check'); checkRefresh();
+}
+function closeCheck() { document.body.classList.remove('check'); }
+function checkRefresh() {
+  if (!document.body.classList.contains('check')) return;
+  const now = Date.now(), c = GD.comp, fresh = c.h != null && now - c.at < 2500, okA = fresh && c.flat;
+  $('ckA').classList.toggle('done', okA); $('ckAm').textContent = okA ? '✓' : '○';
+  $('ckAt').textContent = c.h == null ? 'No compass reading yet. Enable the compass; iPhones ask permission.' :
+    !fresh ? 'No recent compass data.' : !c.flat ? 'Not flat: lay the phone level, top edge towards the nose.' :
+    `Flat and steady. Reading ${p3(c.h)}°M${c.acc != null && c.acc >= 0 ? ' (±' + Math.round(c.acc) + '°)' : ''}. Keep it exactly forward.`;
+  $('ckAcomp').style.display = c.h == null ? '' : 'none';
+  const gs = GD.shownGs, spdSet = !!userSpd(), okB = spdSet || VIEW.chk.spd;
+  $('ckSpd').innerHTML = gs != null ? `${Math.round(gs)} kt <small style="font-size:14px;color:var(--dim)">${mphOf(gs)} mph</small>` : '–';
+  $('ckBt').textContent = gs == null ? 'No speed available yet.' : $('gGsNote').textContent ? 'Source: ' + $('gGsNote').textContent + '. Adjust it if you are flying a different speed.' : 'Adjust it if you are flying a different speed.';
+  $('ckB').classList.toggle('done', okB); $('ckBm').textContent = okB ? '✓' : '○';
+  const w = NAV.wind, okC = VIEW.chk.wind;
+  $('ckW').textContent = w ? `From ${p3(w.from)}°T, ${ktm(w.spd)}` : (NAV.windLock ? 'Calm assumed' : 'No wind estimate: calm assumed');
+  $('ckCt').textContent = w ? `${w.conf} confidence, worked out ${ageStr((now - w.at) / 1000)} ago. A wrong wind moves the position estimate, so check it against what you know.` : '';
+  $('ckC').classList.toggle('done', okC); $('ckCm').textContent = okC ? '✓' : '○';
+}
+$('ckAcomp').addEventListener('click', () => { $('gComp').click(); setTimeout(checkRefresh, 600); });
+$('ckUp').addEventListener('click', () => { spdStep(1); checkRefresh(); });
+$('ckDn').addEventListener('click', () => { spdStep(-1); checkRefresh(); });
+$('ckBok').addEventListener('click', () => { VIEW.chk.spd = true; if ($('drConfirm').style.display !== 'none') $('drConfirm').click(); checkRefresh(); });
+$('ckCok').addEventListener('click', () => { VIEW.chk.wind = true; checkRefresh(); });
+$('ckCcalm').addEventListener('click', () => { NAV.wind = null; NAV.windLock = true; VIEW.chk.wind = true; navRender(); renderGuide(Date.now()); checkRefresh(); });
+$('ckNext').addEventListener('click', () => { closeCheck(); openChooser(); });
 $('chRadio').addEventListener('click', () => { openOv(); });
 $('gCancel').addEventListener('click', () => setTimeout(chooserRefresh, 0));
 ['btnCallJump', 'btnDivert', 'destBar', 'mnDivert'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id === 'gComp') return; openChooser(); }));
@@ -78,7 +123,7 @@ $('mnAllow').addEventListener('click', () => {
   const keep = { t: GD.target, u: GD.userTas };
   stop(); S.simAllowed = true; setSimUi(); start();
   GD.target = keep.t; GD.userTas = keep.u; saveTarget();
-  VIEW.prevRun = true; S.drNotes.push('Monitoring restarted to allow simulated failures'); log('Restarted with simulated failures allowed');
+  VIEW.prevRun = true; closeChooser(); S.drNotes.push('Monitoring restarted to allow simulated failures'); log('Restarted with simulated failures allowed');
   setView('fly'); closeMenu();
 });
 $('btnStop').addEventListener('click', () => {});   // confirm and stop are handled in app.js
@@ -190,17 +235,19 @@ function viewTick() {
   const run = !!S.running;
   if (run && !VIEW.prevRun) {
     S.drNotes.push('Simulated failures ' + (S.simAllowed ? 'allowed' : 'not allowed') + ' for this flight');
-    VIEW.epi = false; setView('fly');
+    VIEW.epi = false; setView('fly'); openChooser();   // encourage a destination (or home base) at the start
   } else if (!run && VIEW.prevRun) { postSummary(); setView('post'); }
   VIEW.prevRun = run;
   if (run) {
-    if (S.level >= 2 && !VIEW.epi) { VIEW.epi = true; openChooser(); }
+    if (S.level >= 2 && !VIEW.epi) { VIEW.epi = true; openCheck(); }
+    document.body.classList.toggle('gpsfail', S.level >= 2);
+    checkRefresh();
     if (S.level < 2) VIEW.epi = false;
     $('testBar').style.display = S.sim ? 'block' : 'none';
-    $('radioToggle').classList.toggle('fld', S.level < 2);
+    $('radioToggle').classList.toggle('fail', S.level >= 2);
     $('radioFreq').textContent = $('fbVal').textContent;
     if (VIEW.chooserOpen) chooserRefresh();
-  } else $('testBar').style.display = 'none';
+  } else { $('testBar').style.display = 'none'; document.body.classList.remove('gpsfail'); }
   menuSync(); suggTick();
   if (run) document.documentElement.style.setProperty('--sbh', Math.round($('status').getBoundingClientRect().bottom) + 'px');
 }
@@ -211,7 +258,7 @@ $('updUrl').value = dataUrl();
 $('updUrl').addEventListener('change', () => { try { const v = $('updUrl').value.trim(); if (v) localStorage.setItem('gpswatch.dataUrl', v); else { localStorage.removeItem('gpswatch.dataUrl'); $('updUrl').value = DATA_URL_DEFAULT; } } catch (e) {} });
 function updStatus() {
   const k = Object.keys(DATASETS).filter(n => /^Auto /.test(n));
-  $('updStatus').textContent = k.length ? k.map(n => { const d = DATASETS[n]; return `${n}: AIRAC ${d.airac || '?'}, ${d.count} airfields, updated ${new Date(d.imported).toLocaleDateString()}`; }).join(' · ') : 'Not updated yet. Press the button below with a data connection.';
+  $('updStatus').textContent = k.length ? k.map(n => { const d = DATASETS[n]; return `${n}: AIRAC ${d.airac || '?'}, ${d.count} airfields, updated ${new Date(d.imported).toLocaleDateString()}`; }).join(' · ') + ` · ${FIELDS.length} airfields stored, about ${Math.round(JSON.stringify(FIELDS).length / 1024)} KB` : 'Not updated yet. Press the button below with a data connection.';
 }
 const posNow = () => new Promise(res => {
   if (S.last) return res({ lat: S.last.lat, lon: S.last.lon });
@@ -255,6 +302,19 @@ async function updateData() {
   finally { btn.disabled = false; }
 }
 $('btnUpdate').addEventListener('click', updateData);
+async function tidyData() {
+  const info = $('updInfo'), pts = [], a = await posNow(); if (a) pts.push(a);
+  if (GD.target) pts.push({ lat: GD.target.lat, lon: GD.target.lon });
+  if (!pts.length) { info.textContent = 'Need a start point or a destination first.'; return; }
+  const far = f => f.ds && !f.m && !pts.some(p => distBrg(p.lat, p.lon, f.lat, f.lon).nm <= UPD_R);
+  const n = FIELDS.filter(far).length;
+  if (!n) { info.textContent = 'Nothing to tidy: every downloaded airfield is within 150 nm.'; return; }
+  if (!confirm(`Remove ${n} downloaded airfields more than 150 nm from your start and destination? Your own entries are kept. "Undo last import" can bring them back.`)) return;
+  snapshotForUndo('before tidy');
+  FIELDS = FIELDS.filter(f => !far(f)); saveFields(); updStatus(); allRender(); navRender();
+  info.textContent = `Removed ${n} downloaded airfields. ${FIELDS.length} remain.`;
+}
+$('btnTidy').addEventListener('click', tidyData);
 updStatus();
 
 // ---------- all airfields, A-Z with search ----------
