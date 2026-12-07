@@ -306,8 +306,10 @@ function setUserSpd(kt) {
   renderGuide(Date.now()); navRender();
 }
 function spdStep(dir) {
-  const base = userSpd() ? GD.userTas : (GD.shownGs != null ? GD.shownGs : cruiseTasNow());
-  setUserSpd(toKtU(Math.round(fromKt(base) / 5) * 5 + dir * 5));
+  const base = userSpd() ? GD.userTas : (GD.shownGs != null ? GD.shownGs : 0);
+  const v = Math.round(fromKt(base) / 5) * 5 + dir * 5;
+  if (v < 5) return;                      // never below 5
+  setUserSpd(toKtU(v));
 }
 $('stSpdUp').addEventListener('click', () => spdStep(1));
 $('stSpdDn').addEventListener('click', () => spdStep(-1));
@@ -451,7 +453,7 @@ function renderGuide(now) {
   else if (ok && GD.offN >= 10) notes.push(`Compass offset learned from GPS: ${GD.cOffH >= 0 ? '+' : ''}${Math.round(measuredMode ? GD.cOffT : GD.cOffH)}°.`);
   if (!measuredMode && !NAV.wind) notes.push('No wind estimate yet: assuming calm.');
   if (S.sim && S.truth && pos) notes.push(`TEST: real GPS is ${distBrg(pos.lat, pos.lon, S.truth.lat, S.truth.lon).nm.toFixed(2)} nm from the position used here.`);
-  notes.push('Advisory only: cross-check with the aircraft compass and your charts. A phone compass in an aircraft can be disturbed by metal, engine and electrics.');
+  notes.push('Unverified and uncertified information: cross-check with the aircraft compass and your charts. A phone compass in an aircraft can be disturbed by metal, engine and electrics.');
   $('gNote').innerHTML = notes.map(n => '<div>' + esc(n) + '</div>').join('');
   drawRose(cur == null ? null : toMagIf(cur), desired == null ? null : toMagIf(desired), trkNow == null ? null : toMagIf(trkNow));
 }
@@ -463,6 +465,7 @@ function pickRow(e) {
   const f = FIELDS.find(x => (x.lat + ',' + x.lon) === b.dataset.key);
   if (!f) return;
   if (GD.target && GD.target.lat === f.lat && GD.target.lon === f.lon) { if (typeof closeChooser === 'function') closeChooser(); }
+  else if (typeof pickFromMap === 'function') pickFromMap(f);
   else setTarget(f);
 }
 $('divList').addEventListener('click', pickRow);
@@ -478,7 +481,7 @@ $('divMap').addEventListener('click', e => {
     const sc = inBox ? 0 : d <= 18 ? d : 1e9;
     if (sc < bd) { bd = sc; best = h; }
   }
-  if (best && bd < 1e9) setTarget(best.f);
+  if (best && bd < 1e9) { if (typeof pickFromMap === 'function') pickFromMap(best.f); else setTarget(best.f); }
 });
 $('gComp').addEventListener('click', startCompass);
 $('gMode').addEventListener('change', e => { cfg.drMode = e.target.value; saveCfg(); renderGuide(Date.now()); });

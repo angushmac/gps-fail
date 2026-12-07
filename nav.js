@@ -253,7 +253,7 @@ function renderDiv(now) {
   hdr.textContent = ref.est
     ? `From estimated position (dead reckoning, rough ±${ref.unc.toFixed(1)} nm after ${ageStr(ref.dt)})`
     : `From last fix${ref.dt > 5 ? ' (' + ageStr(ref.dt) + ' old)' : ''}`;
-  const rows = nearestFields(ref, cfg.divRadius, Math.min(10, Math.max(1, Math.round(cfg.divCount) || 5)));
+  const rows = nearestFields(ref, cfg.divRadius, document.body.classList.contains('chooser') ? 10 : Math.min(10, Math.max(1, Math.round(cfg.divCount) || 5)));
   if (!rows.length) { setNote(`<div class="note">No airfields within ${cfg.divRadius} nm.</div>`); return; }
   const altFt = S.last && S.last.alt != null ? S.last.alt * FT : null;
   const sb = speedBasis(altFt), tas = sb.tas;
@@ -683,7 +683,7 @@ function drawDivMap(ref, rows, now) {
     const rb = distBrg(ref.lat, ref.lon, tgt.lat, tgt.lon);
     rows = rows.concat([{ f: tgt, nm: rb.nm, brg: rb.brg }]);
   }
-  const sel = parseFloat(cfg.mapRange);
+  const sel = NAV.chooseR != null ? NAV.chooseR : parseFloat(cfg.mapRange);   // chooser: zoom to fit the nearest candidates
   const far = rows.length ? Math.max(...rows.map(r => r.nm)) : 10;
   const R = !isNaN(sel) ? sel : niceRange(far * 1.12);
   NAV.lastR = R; $('mapRng').textContent = fmtNm(R) + ' nm';
@@ -798,6 +798,7 @@ function drawDivMap(ref, rows, now) {
     placed.push({ l: pick[0], t: pick[1], r: pick[0] + tw, b: pick[1] + 14 });
     if (!thumb) NAV.hits.push({ f: r.f, x, y, l: pick[0], t: pick[1], r: pick[0] + tw, b: pick[1] + 14 });
     if (!thumb) { g.fillStyle = col; g.fillText(t, pick[0], pick[1]); }
+    if (NAV.pickF && r.f.lat === NAV.pickF.lat && r.f.lon === NAV.pickF.lon) { g.strokeStyle = '#fff'; g.lineWidth = 3; g.setLineDash([]); g.beginPath(); g.arc(x, y, 12, 0, 2 * Math.PI); g.stroke(); }   // selected, waiting for confirmation
   });
 
   // aircraft
@@ -859,6 +860,7 @@ function showLossWarn() {}
 $('lwOk').addEventListener('click', () => { $('lossWarn').style.display = 'none'; });
 
 function zoomMap(dir) {
+  NAV.chooseR = null;                      // a manual zoom overrides the automatic fit
   let cur = parseFloat(cfg.mapRange);
   if (isNaN(cur)) cur = MAP_STEPS.reduce((b, s) => Math.abs(s - NAV.lastR) < Math.abs(b - NAV.lastR) ? s : b, 25);
   let i = MAP_STEPS.indexOf(cur); if (i < 0) i = 1;

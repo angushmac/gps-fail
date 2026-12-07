@@ -262,6 +262,15 @@
   #chWarn{background:#2a0f0f;border:2px solid #e5484d;border-radius:10px;padding:8px 10px;font-weight:700;margin:6px 0;display:none}
   #chBtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
   #chBtns button.primary{grid-column:1/-1;background:#2e8b2a;padding:16px;font-size:19px}
+  /* chooser: map first, confirm before changing the destination */
+  #chMapBox #paneMap{position:relative;inset:auto;width:100%;height:min(46vh,380px);min-height:220px;margin:4px 0;border:2px solid #4dd0ff;cursor:default}
+  #chPick{display:none;background:var(--card);border:2px solid #fff;border-radius:12px;padding:8px 10px;margin:6px 0}
+  #chPick.on{display:block}
+  #chPickTx{font-size:15px;line-height:1.35;margin-bottom:6px}
+  #chPick .two,#vChoose .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #chPick .primary{background:#2e8b2a;padding:14px 4px;font-size:17px}
+  #chBtns{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin:10px 0 0;position:sticky;bottom:0;background:var(--bg);padding:8px 0;z-index:3}
+  #chBtns button.primary{grid-column:auto;background:#2e8b2a;padding:15px 4px;font-size:18px}
   /* failure check (view e, first screen) */
   #vCheck{display:none;position:fixed;left:50%;transform:translateX(-50%);width:100%;max-width:640px;top:var(--sbh,96px);bottom:0;z-index:46;background:var(--bg);overflow:auto;padding:8px 12px max(16px,env(safe-area-inset-bottom));border-top:2px solid #ff9a5c}
   body.check #vCheck{display:block}
@@ -297,7 +306,7 @@
 </head>
 <body class="v-setup">
 <header>
-  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7c (branch)</small></h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7d (branch)</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
@@ -409,10 +418,10 @@
 </details>
 
 
-  <p class="note">GPS FAIL v5.7c (branch from v5.6g)</p>
-<details><summary>About this app: advisory only</summary>
+  <p class="note">GPS FAIL v5.7d (branch from v5.6g)</p>
+<details><summary>About this app: unverified and uncertified information</summary>
 <p class="note">
-  Advisory aid only. Not certified avionics and not a substitute for navigation, lookout and proper
+  Unverified and uncertified information only. Not certified avionics and not a substitute for navigation, lookout and proper
   flight planning. Browsers cannot see satellite counts or signal strength, so this watches what the
   device reports: horizontal accuracy, how worsening it is trending, and how long since the last fix.
   Keep the app in the foreground with the screen on (a wake lock is requested), and test tones/volume
@@ -518,18 +527,20 @@
 <!-- ================= E. DESTINATION CHOOSER ================= -->
 <div id="vChoose">
   <h2 id="chTitle">Choose a diversion airfield</h2>
+  <div id="chWarn">GPS problem: suggest using the aircraft's non-GPS navigation, and treat this phone's position as unverified and uncertified information.</div>
   <div class="note" id="chHint"></div>
-  <button id="homeGo" class="sec" style="display:none;width:100%;margin:6px 0"></button>
-  <div id="chWarn">GPS problem: suggest using the aircraft's non-GPS navigation, and treat this phone's position as advisory only.</div>
+  <div id="chMapBox"></div>
+  <div id="chPick"><div id="chPickTx"></div><div class="two"><button id="chPickGo" class="primary">Go to this airfield</button><button id="chPickNo" class="sec">Cancel</button></div></div>
   <button id="sugg" style="display:none"></button>
+  <button id="homeGo" class="sec" style="display:none;width:100%;margin:6px 0"></button>
   <div class="note" id="divHdr"></div>
   <label class="note" style="display:block;margin:4px 0"><input type="checkbox" id="chAll"> Show all strips on the map and nearest list (unverified, no frequency)</label>
   <div id="divList"></div>
   <details id="allDet"><summary>All airfields A–Z <span id="allCnt"></span></summary>
     <input id="allQ" type="search" placeholder="Search name or code" autocomplete="off">
     <div id="allList"></div><button id="allMore" class="sec" style="width:100%;display:none">Show more</button></details>
-  <div id="chBtns"><button id="chDone" class="primary">Done</button><button id="chRadio" class="sec">Radio ▸</button><button id="gCancel" class="sec">Cancel destination</button>
-    <button id="chHome" class="sec" style="grid-column:1/-1">★ Make the selected airfield my home base</button></div>
+  <div class="two" style="margin-top:8px"><button id="gCancel" class="sec">Cancel destination</button><button id="chHome" class="sec">★ Make selected my home base</button></div>
+  <div id="chBtns"><button id="chDone" class="primary">Done</button><button id="chRadio" class="sec">Radio ▸</button></div>
 </div>
 
 <!-- ================= GPS FAILURE CHECK ================= -->
@@ -538,7 +549,7 @@
   <div class="ck" id="ckA"><div class="ct"><b id="ckAm">○</b> 1 · Hold the phone FLAT, top pointing exactly forward</div><div class="note" id="ckAt"></div><button id="ckAcomp" class="sec" style="display:none">Enable compass</button></div>
   <div class="ck" id="ckB"><div class="ct"><b id="ckBm">○</b> 2 · Speed you are flying</div>
     <div class="spdrow"><button id="ckDn" class="sec">−5</button><div id="ckSpd">–</div><button id="ckUp" class="sec">+5</button></div>
-    <div class="note" id="ckBt"></div><button id="ckBok" class="sec">Speed is right</button></div>
+    <div class="note" id="ckBt"></div><div class="two"><button id="ckBok" class="sec">Speed is right</button><button id="ckCruise" class="sec">Use cruise IAS</button></div></div>
   <div class="ck" id="ckC"><div class="ct"><b id="ckCm">○</b> 3 · Wind being used</div><div id="ckW">–</div><div class="note" id="ckCt"></div>
     <div class="two"><button id="ckCok" class="sec">Wind is reasonable</button><button id="ckCcalm" class="sec">Assume calm</button></div></div>
   <button id="ckNext" class="primary">Next: confirm destination or choose a diversion ▸</button>

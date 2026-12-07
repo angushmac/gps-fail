@@ -1,5 +1,5 @@
 'use strict';
-// v5.7c: (v5.7a views) + data update, A-Z list, two-group frequencies. Views (set-up / flight / post-flight / chooser), menu, simulation gating, heading reference,
+// v5.7d: (v5.7a views) + data update, A-Z list, two-group frequencies. Views (set-up / flight / post-flight / chooser), menu, simulation gating, heading reference,
 // Android takeoff-elevation correction and the pre-flight check. Loaded last.
 S.simAllowed = false;
 const VIEW = { cur: 'setup', stage: 'rose', epi: false, prevRun: false, chooserOpen: false };
@@ -26,6 +26,7 @@ function swapStage() {
   setTimeout(() => { renderGuide(Date.now()); navRender(); }, 0);
 }
 ['paneRose', 'paneMap'].forEach(id => $(id).addEventListener('click', e => {
+  if (VIEW.chooserOpen) return;           // in the chooser the map is full size: taps select airfields
   const thumb = id === 'paneRose' ? VIEW.stage === 'map' : VIEW.stage === 'rose';
   if (thumb) { e.stopPropagation(); e.preventDefault(); swapStage(); }
 }, true));
@@ -36,9 +37,49 @@ function openChooser() {
   const sb = $('status').getBoundingClientRect().bottom;
   document.documentElement.style.setProperty('--sbh', Math.max(0, Math.round(sb)) + 'px');
   VIEW.chooserOpen = true; document.body.classList.add('chooser');
-  closeMenu(); chooserRefresh(); navRender();
+  $('chMapBox').appendChild($('paneMap'));           // the map comes first in this view
+  NAV.thumbBR = false; NAV.chooseR = null; VIEW.fitPending = true; VIEW.pick = null; NAV.pickF = null; pickRefresh();
+  closeMenu(); chooserRefresh(); fitChooserMap(); navRender();
 }
-function closeChooser() { VIEW.chooserOpen = false; document.body.classList.remove('chooser'); }
+function closeChooser() {
+  const was = VIEW.chooserOpen;
+  VIEW.chooserOpen = false; document.body.classList.remove('chooser');
+  if (was || $('paneMap').parentNode !== $('stage')) { $('stage').appendChild($('paneMap')); NAV.chooseR = null; NAV.pickF = null; VIEW.pick = null; pickRefresh(); applyStage(); }
+}
+// smallest zoom that shows at least 3 candidate airfields (the existing destination is always drawn, with an edge arrow if outside)
+function fitChooserMap() {
+  const ref = S.running ? refPosition(Date.now()) : null; if (!ref) return;
+  VIEW.fitPending = false;
+  const c = nearestFields(ref, 150, 60), need = c.length >= 3 ? c[2].nm * 1.15 : 150;
+  NAV.chooseR = MAP_STEPS.find(x => x >= need) || MAP_STEPS[MAP_STEPS.length - 1];
+  navRender();
+}
+// a tap (map, list or A-Z) only highlights; the destination changes when "Go to this airfield" is pressed
+function pickFromMap(f) {
+  if (!S.running) return;
+  if (!VIEW.chooserOpen) openChooser();
+  VIEW.pick = f; NAV.pickF = f; pickRefresh(); navRender();
+}
+function pickRefresh() {
+  const f = VIEW.pick, box = $('chPick');
+  box.classList.toggle('on', !!f); if (!f) return;
+  const ref = refPosition(Date.now()), same = GD.target && GD.target.lat === f.lat && GD.target.lon === f.lon;
+  let line = '';
+  if (ref) {
+    const r = distBrg(ref.lat, ref.lon, f.lat, f.lon), st = steer(r.brg, tasNow(), NAV.wind), hd = st ? st.hdg : r.brg;
+    line = `${r.nm.toFixed(1)} nm · heading ${p3(toMagIf(hd))}°${unitCh()}` + (st && st.gs > 5 ? ` · ~${Math.round(r.nm / st.gs * 60)} min` : '');
+  }
+  $('chPickTx').innerHTML = `<b>${esc(f.id ? f.id + ' · ' : '')}${esc(f.n)}</b>${same ? ' <span style="color:#7CFC9A">(current destination)</span>' : ''}<br>${line}${f.e != null && f.e !== '' ? ' · elev ' + esc(f.e) + ' ft' : ''}${f.ppr ? ' · PPR' : ''}${esc(frsLine(f))}${trustTag(f) ? ' · ' + esc(trustTag(f)) : ''}`;
+  $('chPickGo').textContent = same ? 'Keep this destination' : 'Go to this airfield';
+}
+$('chPickGo').addEventListener('click', () => {
+  const f = VIEW.pick; if (!f) return;
+  const same = GD.target && GD.target.lat === f.lat && GD.target.lon === f.lon;
+  VIEW.pick = null; NAV.pickF = null;
+  if (!same) setTarget(f);
+  pickRefresh(); navRender();
+});
+$('chPickNo').addEventListener('click', () => { VIEW.pick = null; NAV.pickF = null; pickRefresh(); navRender(); });
 function onTargetSet() { chooserRefresh(); allRender(); }
 function chooserRefresh() {
   const bad = S.running && S.level >= 2;
@@ -77,9 +118,9 @@ function checkRefresh() {
     !fresh ? 'No recent compass data.' : !c.flat ? 'Not flat: lay the phone level, top edge towards the nose.' :
     `Flat and steady. Reading ${p3(c.h)}°M${c.acc != null && c.acc >= 0 ? ' (±' + Math.round(c.acc) + '°)' : ''}. Keep it exactly forward.`;
   $('ckAcomp').style.display = c.h == null ? '' : 'none';
-  const gs = GD.shownGs, spdSet = !!userSpd(), okB = spdSet || VIEW.chk.spd;
-  $('ckSpd').innerHTML = gs != null ? `${Math.round(gs)} kt <small style="font-size:14px;color:var(--dim)">${mphOf(gs)} mph</small>` : '–';
-  $('ckBt').textContent = gs == null ? 'No speed available yet.' : $('gGsNote').textContent ? 'Source: ' + $('gGsNote').textContent + '. Adjust it if you are flying a different speed.' : 'Adjust it if you are flying a different speed.';
+  const gs = GD.shownGs != null ? GD.shownGs : 0, spdSet = !!userSpd(), okB = spdSet || VIEW.chk.spd;
+  $('ckSpd').innerHTML = `${Math.round(gs)} kt <small style="font-size:14px;color:var(--dim)">${mphOf(gs)} mph</small>`;
+  $('ckBt').textContent = GD.shownGs == null ? 'No speed calculated yet. Set it with −5 / +5, or use your cruise IAS.' : $('gGsNote').textContent ? 'Source: ' + $('gGsNote').textContent + '. Adjust it if you are flying a different speed.' : 'Adjust it if you are flying a different speed.';
   $('ckB').classList.toggle('done', okB); $('ckBm').textContent = okB ? '✓' : '○';
   const w = NAV.wind, okC = VIEW.chk.wind;
   $('ckW').textContent = w ? `From ${p3(w.from)}°T, ${ktm(w.spd)}` : (NAV.windLock ? 'Calm assumed' : 'No wind estimate: calm assumed');
@@ -87,6 +128,7 @@ function checkRefresh() {
   $('ckC').classList.toggle('done', okC); $('ckCm').textContent = okC ? '✓' : '○';
 }
 $('ckAcomp').addEventListener('click', () => { $('gComp').click(); setTimeout(checkRefresh, 600); });
+$('ckCruise').addEventListener('click', () => { setUserSpd(cfg.cruiseTas); checkRefresh(); });
 $('ckUp').addEventListener('click', () => { spdStep(1); checkRefresh(); });
 $('ckDn').addEventListener('click', () => { spdStep(-1); checkRefresh(); });
 $('ckBok').addEventListener('click', () => { VIEW.chk.spd = true; if ($('drConfirm').style.display !== 'none') $('drConfirm').click(); checkRefresh(); });
@@ -242,6 +284,7 @@ function viewTick() {
     if (S.level >= 2 && !VIEW.epi) { VIEW.epi = true; openCheck(); }
     document.body.classList.toggle('gpsfail', S.level >= 2);
     checkRefresh();
+    if (VIEW.chooserOpen && VIEW.fitPending) fitChooserMap();
     if (S.level < 2) VIEW.epi = false;
     $('testBar').style.display = S.sim ? 'block' : 'none';
     $('radioToggle').classList.toggle('fail', S.level >= 2);

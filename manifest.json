@@ -1,7 +1,7 @@
 {
-  "id": "gps-fail-v57c",
-  "name": "GPS FAIL 5.7c (branch)",
-  "short_name": "GPS FAIL 5.7c",
+  "id": "gps-fail-v57d",
+  "name": "GPS FAIL 5.7d (branch)",
+  "short_name": "GPS FAIL 5.7d",
   "description": "Monitors GPS signal quality in flight and warns when it weakens. Works offline.",
   "start_url": "./",
   "scope": "./",
