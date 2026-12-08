@@ -1,12 +1,12 @@
 {
-  "id": "gps-fail-v57d",
-  "name": "GPS FAIL 5.7d (branch)",
-  "short_name": "GPS FAIL 5.7d",
+  "id": "gps-fail-v57e",
+  "name": "GPS FAIL 5.7e (branch)",
+  "short_name": "GPS FAIL 5.7e",
   "description": "Monitors GPS signal quality in flight and warns when it weakens. Works offline.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
+  "orientation": "portrait",
   "background_color": "#0b1220",
   "theme_color": "#0b1220",
   "icons": [

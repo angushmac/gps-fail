@@ -90,7 +90,7 @@ function setLive() {
   // big frequency buttons above the map
   const dd = cfg.callTo !== 'field';
   $('fbOne').classList.toggle('fld', !dd);
-  $('fbName').textContent = dd ? 'Distress & Diversion' : (tf ? (tf.id || tf.n) : 'Diversion airfield');
+  $('fbName').textContent = dd ? 'Distress & Diversion' : (tf ? afShort(tf) : 'Diversion airfield');
   $('fbVal').textContent = dd ? '121.500' : (tf ? (fq || 'no freq') : '–');
   $('fbSw').textContent = dd ? 'tap to switch to diversion airfield' : 'tap to switch to Distress & Diversion';
   if (CALL.ovOpen) {

@@ -8,37 +8,42 @@ let FREQS = {};
 try { FREQS = JSON.parse(localStorage.getItem(FREQS_KEY) || '{}') || {}; } catch (e) { FREQS = {}; }
 const saveFreqs = () => { try { localStorage.setItem(FREQS_KEY, JSON.stringify(FREQS)); return true; } catch (e) { return false; } };
 // radio frequency for an airfield: its own entry, else from an imported frequencies file
-const ff = f => (f && (f.fr || FREQS[String(f.id || '').toUpperCase()] || FREQS[String(f.ix || '').toUpperCase()])) || '';
+const ff = f => (f && ((f.frs && f.frs.length && primaryFreq(f.frs)) || f.fr || FREQS[String(f.id || '').toUpperCase()] || FREQS[String(f.ix || '').toUpperCase()])) || '';
+// what to call an airfield: its name, with the code only when it is a real four-letter code (EGHA) or one you typed yourself
+const afCode = f => { const c = String((f && f.id) || '').trim(); return /^[A-Za-z]{4}$/.test(c) ? c.toUpperCase() : (f && f.m && c ? c : ''); };
+const afName = f => f ? (f.n || f.id || 'Airfield') : '';
+const afShort = f => afCode(f) || afName(f);
+const afFull = f => (afCode(f) ? afCode(f) + ' · ' : '') + afName(f);
+const afMap = f => { if (afCode(f)) return afCode(f); let o = ''; for (const w of String(afName(f)).split(/\s+/)) { if ((o + ' ' + w).trim().length > 15 && o) break; o = (o + ' ' + w).trim(); } return o.slice(0, 18); };
 // Dataset bookkeeping (v5.7): which curated datasets are loaded, from which source, valid when
 const DS_KEY = 'gpswatch.datasets', UNDO_KEY = 'gpswatch.undo';
 let DATASETS = {};
 try { DATASETS = JSON.parse(localStorage.getItem(DS_KEY) || '{}') || {}; } catch (e) { DATASETS = {}; }
 const saveDatasets = () => { try { localStorage.setItem(DS_KEY, JSON.stringify(DATASETS)); return true; } catch (e) { return false; } };
-// frequencies for an airfield, in two groups: "Position" help (radar, approach) and "Landing" (tower, AFIS, A/G ...)
-const POSTY = ['RAD', 'APP', 'FIS'];
-function freqGroups(f) {
+// frequencies for an airfield in the order a pilot would try them: radar, approach, tower, AFIS, A/G, CTAF, UNICOM, info.
+// ATIS is shown first as "listen first" but is never the frequency to call.
+const FPRI = ['RAD', 'APP', 'TWR', 'AFIS', 'A/G', 'AG', 'CTAF', 'UNIC', 'INFO', 'FIS'];
+const frank = t => t === 'ATIS' ? -1 : (FPRI.indexOf(t) < 0 ? 99 : FPRI.indexOf(t));
+const sortFreqs = frs => frs.sort((x, y) => frank(x.t) - frank(y.t));
+const primaryFreq = frs => { const a = frs.filter(x => x.t !== 'ATIS').sort((x, y) => frank(x.t) - frank(y.t)); return a.length ? a[0].f : (frs.length ? frs[0].f : ''); };
+function freqList(f) {
   const frs = f && f.frs && f.frs.length ? f.frs : (ff(f) ? [{ t: '', f: ff(f) }] : []);
-  const pos = frs.filter(x => POSTY.includes(x.t)).sort((a, b) => POSTY.indexOf(a.t) - POSTY.indexOf(b.t));
-  const land = frs.filter(x => !POSTY.includes(x.t));
-  return { pos, land };
+  return frs.slice().sort((x, y) => frank(x.t) - frank(y.t));
 }
 const fq = a => a.map(x => (x.t ? x.t + ' ' : '') + x.f).join(' · ');
 const frsLine = f => {
   if (!f) return '';
-  const g = freqGroups(f);
-  return (g.land.length ? ' · Land ' + fq(g.land.slice(0, 2)) : '') + (g.pos.length ? ' · Position ' + fq(g.pos.slice(0, 2)) : '');
+  const l = freqList(f).filter(x => x.t !== 'ATIS').slice(0, 3);
+  return l.length ? ' · ' + fq(l) : '';
 };
 // how much to trust an entry: your own, dated (verified), or not verified
 const trustTag = f => f.m ? 'yours' : f.vd ? 'verified ' + f.vd : (f.ds ? 'unverified' : '');
 const okMhz = s => /^\d{3}\.\d{2,3}$/.test(s) && +s >= 108 && +s < 137;
-const FPRI = ['TWR', 'AFIS', 'A/G', 'AG', 'CTAF', 'UNIC', 'INFO', 'APP', 'RAD', 'FIS'];
-const sortFreqs = frs => frs.sort((x, y) => (FPRI.indexOf(x.t) < 0 ? 99 : FPRI.indexOf(x.t)) - (FPRI.indexOf(y.t) < 0 ? 99 : FPRI.indexOf(y.t)));
-const primaryFreq = frs => { const a = frs.slice().sort((x, y) => (FPRI.indexOf(x.t) < 0 ? 99 : FPRI.indexOf(x.t)) - (FPRI.indexOf(y.t) < 0 ? 99 : FPRI.indexOf(y.t))); return a.length ? a[0].f : ''; };
 const WIND_MAX_KT = 40;             // nobody flies a microlight in more than this: a larger estimate is treated as an error
 const WIND_MIN_KT = 43.5;           // below about 50 mph ground speed: not flying, so no wind estimate
 const MAP_STEPS = [2, 5, 10, 25, 50, 100, 150];
 const MPHK = 1.15078, mphOf = k => Math.round(k * MPHK);
-const ktm = k => `${Math.round(k)} kt (${mphOf(k)} mph)`;
+const ktm = k => `${Math.round(k)}\u00a0kt (${mphOf(k)}\u00a0mph)`;
 const WIND_BAND_M = 244;            // only use samples within ~800 ft of current altitude
 const NAV = {
   vel: [], alt: [], vs: null, autoPhase: 'cruise', phase: 'cruise', override: null,
@@ -280,12 +285,12 @@ function renderDiv(now) {
     const mins = r.nm / gs * 60;
     const magTxt = mv != null ? ` / ${p3(hdg - mv)}°M` : '';
     el.classList.toggle('sel', sel);
-    put(el, '.dn', String(i + 1)); put(el, '.di', r.f.id || ''); put(el, '.dnm', r.f.n || '');
+    put(el, '.dn', String(i + 1)); put(el, '.di', afCode(r.f)); put(el, '.dnm', r.f.n || r.f.id || '');
     put(el, '.d1', r.nm.toFixed(1)); put(el, '.d2', p3(r.brg)); put(el, '.d3', `${p3(hdg)}°T${magTxt}`);
     put(el, '.d4', String(Math.max(1, Math.round(mins))));
     put(el, '.d5', (r.f.e != null && r.f.e !== '' ? ` · elev ${r.f.e} ft` : '') + (r.f.ppr ? ' · PPR' : '') + (trustTag(r.f) ? ' · ' + trustTag(r.f) : ''));
     put(el, '.d6', frsLine(r.f));
-    put(el, '.gobtn', sel ? 'Going here: tap to keep' : 'Go to ' + (r.f.id || r.f.n));
+    put(el, '.gobtn', sel ? 'Going here: tap to keep' : 'Go to ' + afName(r.f));
   });
   list.querySelector('[data-foot]').textContent = w
       ? `Wind used: ${p3(w.from)}° / ${ktm(w.spd)} (${w.conf}${S.level >= 2 ? ', frozen, ' + ageStr((now - w.at) / 1000) + ' old' : ''}) · ${sb.src === 'set' ? 'set TAS' : 'TAS'} ${ktm(tas)}`
@@ -551,27 +556,31 @@ function clearForm() {
   $('fFormTitle').textContent = 'Add an airfield';
 }
 
-function addField() {
-  const n = $('fName').value.trim(), id = $('fId').value.trim();
-  const lat = parseCoord($('fLat').value, true), lon = parseCoord($('fLon').value, false);
-  const et = $('fElev').value.trim();
+// checks the add-an-airfield boxes (set-up form or the in-flight form): returns { err } or { f }
+function buildField(n, id, latS, lonS, et, frS) {
+  n = String(n || '').trim(); id = String(id || '').trim(); et = String(et || '').trim();
+  const lat = parseCoord(latS, true), lon = parseCoord(lonS, false);
   let e = '';
-  if (!n) { fieldInfo('Please enter a name.'); return; }
-  if (isNaN(lat)) { fieldInfo('Latitude not understood. Use e.g. 52.1234 (negative for south) or 52 07.4 N.'); return; }
-  if (isNaN(lon)) { fieldInfo('Longitude not understood. Use e.g. -1.2345 (negative for west) or 1.2345 W.'); return; }
+  if (!n) return { err: 'Please enter a name.' };
+  if (isNaN(lat)) return { err: 'Latitude not understood. Use e.g. 52.1234 (negative for south) or 52 07.4 N.' };
+  if (isNaN(lon)) return { err: 'Longitude not understood. Use e.g. -1.2345 (negative for west) or 1.2345 W.' };
   if (et !== '') {
     const ev = parseFloat(et.replace(/[−–]/g, '-').replace(',', '.'));
-    if (isNaN(ev) || ev < -1500 || ev > 30000) { fieldInfo('Elevation should be a number of feet (or leave it blank).'); return; }
+    if (isNaN(ev) || ev < -1500 || ev > 30000) return { err: 'Elevation should be a number of feet (or leave it blank).' };
     e = Math.round(ev);
   }
-  let fr = $('fFreq').value.trim().replace(',', '.').replace(/\s*MHz$/i, '');
-  if (fr !== '' && !/^\d{2,3}(\.\d{1,3})?$/.test(fr)) { fieldInfo('Frequency should look like 122.455 (or leave it blank).'); return; }
+  const fr = String(frS || '').trim().replace(',', '.').replace(/\s*MHz$/i, '');
+  if (fr !== '' && !/^\d{2,3}(\.\d{1,3})?$/.test(fr)) return { err: 'Frequency should look like 122.455 (or leave it blank).' };
+  return { f: { n, id, lat, lon, e, fr, m: 1 } };
+}
+function addField() {
+  const r = buildField($('fName').value, $('fId').value, $('fLat').value, $('fLon').value, $('fElev').value, $('fFreq').value);
+  if (r.err) { fieldInfo(r.err); return; }
   const editing = !!FEDIT;
-  if (FEDIT) Object.assign(FEDIT, { n, id, lat, lon, e, fr, m: 1 });
-  else FIELDS.push({ n, id, lat, lon, e, fr, m: 1 });
+  if (FEDIT) Object.assign(FEDIT, r.f); else FIELDS.push(r.f);
   const ok = saveFields();
   clearForm();
-  fieldInfo((editing ? 'Saved changes to ' : 'Added ') + n + (ok ? '.' : ', but this browser would not store it.'));
+  fieldInfo((editing ? 'Saved changes to ' : 'Added ') + r.f.n + (ok ? '.' : ', but this browser would not store it.'));
 }
 
 function fieldsMatching() {
@@ -663,10 +672,11 @@ function drawWindInset(g, x, y, bw, bh) {
     m1 = mid(o, q, -13); lab(`TRK ${p3(trk)}°T`, m1[0], m1[1], '#7CFC9A', 'bold 10px system-ui,sans-serif');
   }
   g.textAlign = 'left'; g.textBaseline = 'top'; g.font = '10px system-ui,sans-serif';
-  g.fillStyle = '#ffffff'; g.fillText(`${sb.src === 'measured' || !w ? 'SPEED' : 'AIR'} ${Math.round(tas)} kt/${mphOf(tas)} mph${sb.src === 'measured' || !w ? '' : ' TAS'}${hdg != null && w ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36);
-  g.fillStyle = w ? '#8fd0ff' : NAV.wind ? '#8fa0c0' : '#ff4d4d'; g.fillText(w ? `WIND ${p3(w.from)}°/${Math.round(w.spd)} kt/${mphOf(w.spd)} mph` : NAV.wind ? 'WIND not used (measured)' : 'WIND not yet known', x + 5, y + bh - 24);
+  const fitT = (t, tx, ty, px, bold) => { let sz = px; g.font = (bold ? 'bold ' : '') + sz + 'px system-ui,sans-serif'; while (sz > 7 && g.measureText(t).width > bw - 8) { sz--; g.font = (bold ? 'bold ' : '') + sz + 'px system-ui,sans-serif'; } g.fillText(t, tx, ty); };
+  g.fillStyle = '#ffffff'; fitT(`${sb.src === 'measured' || !w ? 'SPEED' : 'AIR'} ${Math.round(tas)} kt/${mphOf(tas)} mph${sb.src === 'measured' || !w ? '' : ' TAS'}${hdg != null && w ? ' ' + p3(hdg) + '°' : ''}`, x + 5, y + bh - 36, 10);
+  g.fillStyle = w ? '#8fd0ff' : NAV.wind ? '#8fa0c0' : '#ff4d4d'; fitT(w ? `WIND ${p3(w.from)}°/${Math.round(w.spd)} kt/${mphOf(w.spd)} mph` : NAV.wind ? 'WIND not used (measured)' : 'WIND not yet known', x + 5, y + bh - 24, 10);
   g.fillStyle = '#7CFC9A'; g.font = 'bold 11px system-ui,sans-serif';
-  g.fillText(gs != null && trk != null ? `GROUND ${Math.round(gs)} kt/${mphOf(gs)} mph ${p3(trk)}°T` : 'GROUND –', x + 5, y + bh - 13);
+  fitT(gs != null && trk != null ? `GROUND ${Math.round(gs)} kt/${mphOf(gs)} mph ${p3(trk)}°T` : 'GROUND –', x + 5, y + bh - 13, 11, true);
 }
 
 function drawDivMap(ref, rows, now) {
@@ -748,18 +758,30 @@ function drawDivMap(ref, rows, now) {
     const sc = c => { const [x, y] = corners[c]; let n = 0;
       for (const q of pts) if (q[0] > x - 14 && q[0] < x + bw + 14 && q[1] > y - 14 && q[1] < y + bh + 14) n++;
       if (cx > x && cx < x + bw && cy > y && cy < y + bh) n += 3;
+      for (const r of rows) { if (!(isT(r.f) || (!tgt && r === rows[0]))) continue;
+        const ex = cx + (r.nm > R ? R : r.nm) * Math.sin(rad(r.brg)) * k, ey = cy - (r.nm > R ? R : r.nm) * Math.cos(rad(r.brg)) * k;
+        for (let u = 0.04; u <= 1; u += 0.04) { const px2 = cx + (ex - cx) * u, py2 = cy + (ey - cy) * u; if (px2 > x - 4 && px2 < x + bw + 4 && py2 > y - 4 && py2 < y + bh + 4) { n += 6; break; } } }
       for (const hb of NAV.hits || []) if (hb.l < x + bw && hb.r > x && hb.t < y + bh && hb.b > y) n += 2;   // airfield labels from the last draw
       return n + (c === NAV.insetAt ? -0.5 : 0) + (c === 'BL' ? 0.4 : 0); };
     let best = allowed[0], bs = 1e9;
     for (const c of allowed) { const v = sc(c); if (v < bs) { bs = v; best = c; } }
     NAV.insetAt = best;
     const bxx = corners[best][0], byy = corners[best][1];
+    NAV.insetBox = { l: bxx, t: byy, r: bxx + bw, b: byy + bh };
     g.fillStyle = 'rgba(10,16,30,.55)'; g.fillRect(bxx, byy, bw, bh);
     drawWindInset(g, bxx, byy, bw, bh);
   }
 
   // airfields
   const placed = []; let off = 0; NAV.hits = [];
+  if (!thumb && NAV.insetBox) placed.push(NAV.insetBox);
+  if (!thumb) {                                           // keep labels off the compass thumbnail, the zoom buttons and the aircraft's own text
+    if (NAV.thumbBR) placed.push({ l: w - 126, t: h - 126, r: w, b: h });
+    placed.push({ l: 0, t: h - 82, r: 172, b: h });
+    placed.push(ref.est ? { l: cx - 8, t: cy - 10, r: cx + 96, b: cy + 38 } : { l: cx - 10, t: cy - 10, r: cx + 10, b: cy + 10 });
+  }
+  const dots = rows.map((r, i) => r.nm > R ? null : { i, x: cx + r.nm * Math.sin(rad(r.brg)) * k, y: cy - r.nm * Math.cos(rad(r.brg)) * k }).filter(Boolean);
+  dots.push({ i: -1, x: cx, y: cy });   // the aircraft itself
   g.font = 'bold 12px system-ui,sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
   rows.forEach((r, i) => {
     if (r.nm > R) {
@@ -769,7 +791,7 @@ function drawDivMap(ref, rows, now) {
         g.strokeStyle = 'rgba(124,252,154,.85)'; g.lineWidth = 2; g.setLineDash([5, 4]);
         g.beginPath(); g.moveTo(cx, cy); g.lineTo(ex, ey); g.stroke(); g.setLineDash([]);
         arrow(g, cx + Math.sin(rad(r.brg)) * (rr - 22), cy - Math.cos(rad(r.brg)) * (rr - 22), ex, ey, '#7CFC9A', 3);
-        const lt = `${r.f.id || String(r.f.n).slice(0, 10)} ${r.nm.toFixed(0)} nm`;
+        const lt = `${afMap(r.f)} ${r.nm.toFixed(0)} nm`;
         g.font = 'bold 12px system-ui,sans-serif'; g.textBaseline = 'middle';
         const lw = g.measureText(lt).width, lx = Math.min(w - lw - 4, Math.max(4, ex - lw / 2 - Math.sin(rad(r.brg)) * lw / 2)), ly = Math.min(h - 8, Math.max(8, ey - Math.cos(rad(r.brg)) * 16));
         g.fillStyle = 'rgba(10,16,30,.7)'; g.fillRect(lx - 2, ly - 8, lw + 4, 16); g.fillStyle = '#7CFC9A'; g.textAlign = 'left'; g.fillText(lt, lx, ly);
@@ -785,19 +807,24 @@ function drawDivMap(ref, rows, now) {
     }
     g.fillStyle = col; g.beginPath(); g.arc(x, y, isTg ? 7 : 5, 0, 2 * Math.PI); g.fill();
     if (isTg) { g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 11, 0, 2 * Math.PI); g.stroke(); }
-    const t = thumb ? '' : `${isTg ? 'GO' : i + 1} ${r.f.id || String(r.f.n).slice(0, 10)} ${r.nm.toFixed(0)}nm`;
+    const t = thumb ? '' : `${isTg ? 'GO' : i + 1} ${afMap(r.f)} ${r.nm.toFixed(0)}nm`;
     const tw = g.measureText(t).width;
-    const cands = [[x + 8, y - 7], [x - 8 - tw, y - 7], [x - tw / 2, y - 24], [x - tw / 2, y + 9]];
-    let pick = cands[0];
-    for (const c of cands) {
-      const bx = { l: c[0], t: c[1], r: c[0] + tw, b: c[1] + 14 };
-      if (bx.l < 2 || bx.r > w - 2 || bx.t < 2 || bx.b > h - 2) continue;
-      if (placed.some(p => bx.l < p.r && bx.r > p.l && bx.t < p.b && bx.b > p.t)) continue;
-      pick = c; break;
-    }
+    const cands = [[x + 8, y - 7], [x - 8 - tw, y - 7], [x - tw / 2, y - 24], [x - tw / 2, y + 9],
+      [x + 10, y + 8], [x - 10 - tw, y + 8], [x + 10, y - 22], [x - 10 - tw, y - 22],
+      [x - tw / 2, y - 40], [x - tw / 2, y + 26], [x + 22, y - 34], [x - 22 - tw, y - 34], [x + 22, y + 22], [x - 22 - tw, y + 22]];
+    const overlap = bx => { let a = 0; for (const p of placed) { const ow = Math.min(bx.r, p.r) - Math.max(bx.l, p.l), oh = Math.min(bx.b, p.b) - Math.max(bx.t, p.t); if (ow > 0 && oh > 0) a += ow * oh; }
+      for (const d of dots) { if (d.i === i) continue; if (d.x > bx.l - 5 && d.x < bx.r + 5 && d.y > bx.t - 5 && d.y < bx.b + 5) a += 120; }
+      if (bx.l < 2 || bx.r > w - 2 || bx.t < 2 || bx.b > h - 2) a += 400; return a; };
+    let pick = cands[0], bestA = 1e9;
+    for (const c of cands) { const bx = { l: c[0], t: c[1], r: c[0] + tw, b: c[1] + 14 }, a = overlap(bx) + (c === cands[0] ? 0 : 1); if (a < bestA) { bestA = a; pick = c; if (a <= 1) break; } }
     placed.push({ l: pick[0], t: pick[1], r: pick[0] + tw, b: pick[1] + 14 });
     if (!thumb) NAV.hits.push({ f: r.f, x, y, l: pick[0], t: pick[1], r: pick[0] + tw, b: pick[1] + 14 });
-    if (!thumb) { g.fillStyle = col; g.fillText(t, pick[0], pick[1]); }
+    if (!thumb) {
+      const lx = Math.min(pick[0] + tw, Math.max(pick[0], x)), ly = Math.min(pick[1] + 14, Math.max(pick[1], y));
+      if (Math.hypot(lx - x, ly - y) > 16) { g.strokeStyle = col; g.globalAlpha = .6; g.lineWidth = 1; g.setLineDash([]); g.beginPath(); g.moveTo(x, y); g.lineTo(lx, ly); g.stroke(); g.globalAlpha = 1; }
+      g.fillStyle = 'rgba(10,16,30,.55)'; g.fillRect(pick[0] - 2, pick[1] - 1, tw + 4, 15);
+      g.fillStyle = col; g.fillText(t, pick[0], pick[1]);
+    }
     if (NAV.pickF && r.f.lat === NAV.pickF.lat && r.f.lon === NAV.pickF.lon) { g.strokeStyle = '#fff'; g.lineWidth = 3; g.setLineDash([]); g.beginPath(); g.arc(x, y, 12, 0, 2 * Math.PI); g.stroke(); }   // selected, waiting for confirmation
   });
 

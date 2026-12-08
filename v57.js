@@ -69,7 +69,7 @@ function pickRefresh() {
     const r = distBrg(ref.lat, ref.lon, f.lat, f.lon), st = steer(r.brg, tasNow(), NAV.wind), hd = st ? st.hdg : r.brg;
     line = `${r.nm.toFixed(1)} nm · heading ${p3(toMagIf(hd))}°${unitCh()}` + (st && st.gs > 5 ? ` · ~${Math.round(r.nm / st.gs * 60)} min` : '');
   }
-  $('chPickTx').innerHTML = `<b>${esc(f.id ? f.id + ' · ' : '')}${esc(f.n)}</b>${same ? ' <span style="color:#7CFC9A">(current destination)</span>' : ''}<br>${line}${f.e != null && f.e !== '' ? ' · elev ' + esc(f.e) + ' ft' : ''}${f.ppr ? ' · PPR' : ''}${esc(frsLine(f))}${trustTag(f) ? ' · ' + esc(trustTag(f)) : ''}`;
+  $('chPickTx').innerHTML = `<b>${esc(afFull(f))}</b>${same ? ' <span style="color:#7CFC9A">(current destination)</span>' : ''}<br>${line}${f.e != null && f.e !== '' ? ' · elev ' + esc(f.e) + ' ft' : ''}${f.ppr ? ' · PPR' : ''}${esc(frsLine(f))}${trustTag(f) ? ' · ' + esc(trustTag(f)) : ''}`;
   $('chPickGo').textContent = same ? 'Keep this destination' : 'Go to this airfield';
 }
 $('chPickGo').addEventListener('click', () => {
@@ -87,46 +87,49 @@ function chooserRefresh() {
     GD.target ? 'Keep this destination, or choose another. For a local flight, choose your home base.' :
     'Where are you heading? For a local flight, choose your home base. You can change it later from the destination bar.';
   const hm = cfg.home; $('homeGo').style.display = hm ? '' : 'none';
-  if (hm) $('homeGo').textContent = '★ Home base: ' + (hm.id ? hm.id + ' · ' : '') + hm.n;
+  if (hm) $('homeGo').textContent = '★ Home base: ' + afFull(hm);
   $('chAll').checked = !!cfg.showAll; $('chHome').style.display = GD.target ? '' : 'none';
   $('chWarn').style.display = bad ? 'block' : 'none';
   $('chTitle').textContent = GD.target ? 'Confirm or change destination' : (bad ? 'Choose a diversion airfield' : 'Choose a destination');
   $('gCancel').style.display = GD.target ? '' : 'none';
-  $('chDone').textContent = GD.target ? 'Keep ' + (GD.target.id || GD.target.n) + ' and close' : (bad ? 'Close' : 'No destination: just monitor');
+  $('chDone').textContent = GD.target ? 'Keep ' + afShort(GD.target) + ' and close' : (bad ? 'Close' : 'No destination: just monitor');
 }
 $('chDone').addEventListener('click', closeChooser);
 $('chAll').addEventListener('change', () => { cfg.showAll = $('chAll').checked; saveCfg(); navRender(); });
 $('homeGo').addEventListener('click', () => { if (cfg.home) setTarget(cfg.home); });
 $('chHome').addEventListener('click', () => {
   const t = GD.target; if (!t) return;
-  cfg.home = { id: t.id, n: t.n, lat: t.lat, lon: t.lon, e: t.e, fr: t.fr, frs: t.frs, cat: t.cat }; saveCfg(); chooserRefresh(); showMsg('Home base set to ' + (t.id || t.n));
+  cfg.home = { id: t.id, n: t.n, lat: t.lat, lon: t.lon, e: t.e, fr: t.fr, frs: t.frs, cat: t.cat }; saveCfg(); chooserRefresh(); showMsg('Home base set to ' + afShort(t));
 });
 
 // ---------- GPS failure check (first screen of view e): flat compass, speed, wind, then on to the chooser ----------
-VIEW.chk = { spd: false, wind: false };
+VIEW.chk = { a: null, spd: null, wind: null };
 function openCheck() {
   if (!S.running) return;
   document.documentElement.style.setProperty('--sbh', Math.max(0, Math.round($('status').getBoundingClientRect().bottom)) + 'px');
-  VIEW.chk = { spd: false, wind: false }; document.body.classList.add('check'); checkRefresh();
+  VIEW.chk = { a: null, spd: null, wind: null }; document.body.classList.add('check'); checkRefresh();
 }
 function closeCheck() { document.body.classList.remove('check'); }
 function checkRefresh() {
   if (!document.body.classList.contains('check')) return;
-  const now = Date.now(), c = GD.comp, fresh = c.h != null && now - c.at < 2500, okA = fresh && c.flat;
+  const now = Date.now(), c = GD.comp, fresh = c.h != null && now - c.at < 2500, autoA = fresh && c.flat, okA = VIEW.chk.a != null ? VIEW.chk.a : autoA;
   $('ckA').classList.toggle('done', okA); $('ckAm').textContent = okA ? '✓' : '○';
   $('ckAt').textContent = c.h == null ? 'No compass reading yet. Enable the compass; iPhones ask permission.' :
     !fresh ? 'No recent compass data.' : !c.flat ? 'Not flat: lay the phone level, top edge towards the nose.' :
     `Flat and steady. Reading ${p3(c.h)}°M${c.acc != null && c.acc >= 0 ? ' (±' + Math.round(c.acc) + '°)' : ''}. Keep it exactly forward.`;
   $('ckAcomp').style.display = c.h == null ? '' : 'none';
-  const gs = GD.shownGs != null ? GD.shownGs : 0, spdSet = !!userSpd(), okB = spdSet || VIEW.chk.spd;
-  $('ckSpd').innerHTML = `${Math.round(gs)} kt <small style="font-size:14px;color:var(--dim)">${mphOf(gs)} mph</small>`;
+  const gs = GD.shownGs != null ? GD.shownGs : 0, spdSet = !!userSpd(), okB = VIEW.chk.spd != null ? VIEW.chk.spd : spdSet;
+  $('ckSpd').innerHTML = `${Math.round(gs)}&nbsp;kt<br><small style="font-size:15px;color:var(--dim);white-space:nowrap">${mphOf(gs)}&nbsp;mph</small>`;
   $('ckBt').textContent = GD.shownGs == null ? 'No speed calculated yet. Set it with −5 / +5, or use your cruise IAS.' : $('gGsNote').textContent ? 'Source: ' + $('gGsNote').textContent + '. Adjust it if you are flying a different speed.' : 'Adjust it if you are flying a different speed.';
   $('ckB').classList.toggle('done', okB); $('ckBm').textContent = okB ? '✓' : '○';
-  const w = NAV.wind, okC = VIEW.chk.wind;
+  const w = NAV.wind, okC = VIEW.chk.wind != null ? VIEW.chk.wind : false;
   $('ckW').textContent = w ? `From ${p3(w.from)}°T, ${ktm(w.spd)}` : (NAV.windLock ? 'Calm assumed' : 'No wind estimate: calm assumed');
   $('ckCt').textContent = w ? `${w.conf} confidence, worked out ${ageStr((now - w.at) / 1000)} ago. A wrong wind moves the position estimate, so check it against what you know.` : '';
   $('ckC').classList.toggle('done', okC); $('ckCm').textContent = okC ? '✓' : '○';
+  VIEW.shown = { a: okA, spd: okB, wind: okC };
 }
+// tap a box (or its heading) to tick or un-tick it; a manual choice stays until the check is opened again
+[['ckA', 'a'], ['ckB', 'spd'], ['ckC', 'wind']].forEach(([id, k]) => $(id).querySelector('.ct').addEventListener('click', () => { VIEW.chk[k] = !(VIEW.shown && VIEW.shown[k]); checkRefresh(); }));
 $('ckAcomp').addEventListener('click', () => { $('gComp').click(); setTimeout(checkRefresh, 600); });
 $('ckCruise').addEventListener('click', () => { setUserSpd(cfg.cruiseTas); checkRefresh(); });
 $('ckUp').addEventListener('click', () => { spdStep(1); checkRefresh(); });
@@ -140,11 +143,36 @@ $('gCancel').addEventListener('click', () => setTimeout(chooserRefresh, 0));
 ['btnCallJump', 'btnDivert', 'destBar', 'mnDivert'].forEach(id => $(id).addEventListener('click', e => { if (e.target.id === 'gComp') return; openChooser(); }));
 $('gComp').addEventListener('click', e => e.stopPropagation());
 
+// ---------- add an airfield during the flight ----------
+function cFill(force) {
+  const ref = S.running ? refPosition(Date.now()) : null;
+  if (!ref) { $('adMsg').textContent = 'No position yet: type the latitude and longitude.'; return; }
+  if (!force && $('adLat').value.trim()) return;
+  $('adLat').value = ref.lat.toFixed(5); $('adLon').value = ref.lon.toFixed(5);
+  if (!ref.est && S.last && S.last.alt != null) $('adElev').value = Math.round(S.last.alt * FT);
+  $('adMsg').textContent = ref.est ? 'Filled in the ESTIMATED position (dead reckoning), which may be several miles out. Check it, or type the real position.' : 'Filled in your GPS position. GPS altitude can be 50 ft or more out, so check the elevation.';
+}
+function cAddNow(go) {
+  const r = buildField($('adName').value, $('adId').value, $('adLat').value, $('adLon').value, $('adElev').value, $('adFreq').value);
+  if (r.err) { $('adMsg').textContent = r.err; return; }
+  FIELDS.push(r.f); const ok = saveFields();
+  ['adName', 'adId', 'adLat', 'adLon', 'adElev', 'adFreq'].forEach(i => { $(i).value = ''; });
+  $('adMsg').textContent = 'Added ' + r.f.n + (ok ? '.' : ', but this browser would not store it.');
+  if (go) setTarget(r.f);
+  navRender(); chooserRefresh(); allRender(); fitChooserMap();
+}
+$('adUse').addEventListener('click', () => cFill(true));
+$('adAdd').addEventListener('click', () => cAddNow(false));
+$('adAddGo').addEventListener('click', () => cAddNow(true));
+$('addDet').addEventListener('toggle', () => { if ($('addDet').open) cFill(false); });
+$('mnAdd').addEventListener('click', () => { closeMenu(); openChooser(); $('addDet').open = true; cFill(false); setTimeout(() => $('addDet').scrollIntoView({ block: 'start' }), 60); });
+
 // ---------- radio drawer ----------
 function openRadioDrawer() { $('radioBar').classList.add('open'); $('radioArrow').textContent = '▴'; $('callDet').open = true; }
 $('radioToggle').addEventListener('click', () => {
   const o = $('radioBar').classList.toggle('open'); $('radioArrow').textContent = o ? '▴' : '▾'; $('callDet').open = true;
 });
+$('radioClose').addEventListener('click', () => { $('radioBar').classList.remove('open'); $('radioArrow').textContent = '▾'; });
 $('callDet').open = true;
 $('callDet').addEventListener('toggle', () => { $('callDet').open = true; });
 
@@ -187,8 +215,15 @@ $('refM').addEventListener('click', () => { if (hasVar()) { cfg.hdgRef = 'M'; sa
 document.querySelector('[data-k="magVar"]').addEventListener('input', () => setTimeout(refUi, 0));
 document.querySelector('[data-k="magVar"]').addEventListener('change', () => setTimeout(refUi, 0));
 $('bigStart').addEventListener('click', () => { refUi(); $('btnStart').click(); });
-$('btnTracksOpen').addEventListener('click', () => { $('postSum').textContent = 'Saved tracks are listed below.'; setView('post'); });
-$('btnNew').addEventListener('click', () => setView('setup'));
+function openTracks() {
+  const fl = !!S.running;
+  $('postSum').textContent = fl ? 'The flight is still running: monitoring and recording carry on while you look at saved tracks.' : 'Saved tracks are listed below.';
+  $('btnNew').textContent = fl ? '◂ Back to flight' : '◂ Back to set-up';
+  setView('post'); try { renderTracks(); } catch (e) {}
+}
+$('btnTracksOpen').addEventListener('click', openTracks);
+$('mnTracks').addEventListener('click', () => { closeMenu(); openTracks(); });
+$('btnNew').addEventListener('click', () => { if (S.running) setView('fly'); else setView('setup'); });
 
 // ---------- Android-only takeoff elevation ----------
 const IS_ANDROID = /Android/i.test(navigator.userAgent);
@@ -264,7 +299,7 @@ function suggTick() {
   if (!rows.length) { b.style.display = 'none'; return; }
   const r = rows[0], f = r.f;
   b.dataset.key = f.lat + ',' + f.lon;
-  b.textContent = `Nearest: tap to go to ${f.id || f.n} ${f.id ? f.n : ''} · ${r.nm.toFixed(0)} nm${frsLine(f)}`;
+  b.textContent = `Nearest: tap to go to ${afName(f)} · ${r.nm.toFixed(0)} nm${frsLine(f)}`;
   b.style.display = 'block';
 }
 $('sugg').addEventListener('click', () => {
@@ -278,7 +313,7 @@ function viewTick() {
   if (run && !VIEW.prevRun) {
     S.drNotes.push('Simulated failures ' + (S.simAllowed ? 'allowed' : 'not allowed') + ' for this flight');
     VIEW.epi = false; setView('fly'); openChooser();   // encourage a destination (or home base) at the start
-  } else if (!run && VIEW.prevRun) { postSummary(); setView('post'); }
+  } else if (!run && VIEW.prevRun) { postSummary(); $('btnNew').textContent = '◂ Back to set-up'; setView('post'); }
   VIEW.prevRun = run;
   if (run) {
     if (S.level >= 2 && !VIEW.epi) { VIEW.epi = true; openCheck(); }
@@ -303,6 +338,19 @@ function updStatus() {
   const k = Object.keys(DATASETS).filter(n => /^Auto /.test(n));
   $('updStatus').textContent = k.length ? k.map(n => { const d = DATASETS[n]; return `${n}: AIRAC ${d.airac || '?'}, ${d.count} airfields, updated ${new Date(d.imported).toLocaleDateString()}`; }).join(' · ') + ` · ${FIELDS.length} airfields stored, about ${Math.round(JSON.stringify(FIELDS).length / 1024)} KB` : 'Not updated yet. Press the button below with a data connection.';
 }
+const aroundKey = 'gpswatch.around';
+try { $('updAround').value = localStorage.getItem(aroundKey) || ''; } catch (e) {}
+$('updAround').addEventListener('change', () => { try { localStorage.setItem(aroundKey, $('updAround').value.trim()); } catch (e) {} });
+function aroundPts() {            // extra centres typed by the pilot: "lat, lon" or the code/name of a stored airfield
+  const out = [], bad = [];
+  String($('updAround').value || '').split(';').map(x => x.trim()).filter(Boolean).forEach(t => {
+    const m = t.split(/[,\s]+(?=[-+\d]|[NSEW]\b)/i);
+    if (/\d/.test(t) && m.length >= 2) { const la = parseCoord(m[0], true), lo = parseCoord(m.slice(1).join(' '), false); if (!isNaN(la) && !isNaN(lo)) { out.push({ lat: la, lon: lo }); return; } }
+    const q = t.toLowerCase(), f = FIELDS.find(x => String(x.id || '').toLowerCase() === q) || FIELDS.find(x => String(x.n || '').toLowerCase().includes(q));
+    if (f) out.push({ lat: f.lat, lon: f.lon }); else bad.push(t);
+  });
+  return { out, bad };
+}
 const posNow = () => new Promise(res => {
   if (S.last) return res({ lat: S.last.lat, lon: S.last.lon });
   if (!navigator.geolocation) return res(null);
@@ -316,7 +364,9 @@ async function updateData() {
   try {
     const pts = [], a = await posNow(); if (a) pts.push(a);
     if (GD.target) pts.push({ lat: GD.target.lat, lon: GD.target.lon });
-    if (!pts.length) { info.textContent = 'No start point or destination yet: allow location, or choose a destination first.'; return; }
+    const ar = aroundPts(); ar.out.forEach(p => pts.push(p));
+    if (ar.bad.length) { info.textContent = 'Not understood: ' + ar.bad.join('; ') + '. Use latitude, longitude (e.g. 50.517, 1.621), or a code or name already stored.'; return; }
+    if (!pts.length) { info.textContent = 'No start point or destination yet: allow location, choose a destination, or type a place in the box above.'; return; }
     const idx = await (await fetch(dataUrl(), { cache: 'no-store' })).json();
     if (!idx || idx.schema !== 'gps-fail-index/1' || !Array.isArray(idx.files)) throw new Error('that address is not an airfield index');
     const want = idx.files.filter(f => pts.some(p => inBox(p, f.bbox)));
@@ -348,6 +398,7 @@ $('btnUpdate').addEventListener('click', updateData);
 async function tidyData() {
   const info = $('updInfo'), pts = [], a = await posNow(); if (a) pts.push(a);
   if (GD.target) pts.push({ lat: GD.target.lat, lon: GD.target.lon });
+  aroundPts().out.forEach(p => pts.push(p));
   if (!pts.length) { info.textContent = 'Need a start point or a destination first.'; return; }
   const far = f => f.ds && !f.m && !pts.some(p => distBrg(p.lat, p.lon, f.lat, f.lon).nm <= UPD_R);
   const n = FIELDS.filter(far).length;
@@ -361,27 +412,36 @@ $('btnTidy').addEventListener('click', tidyData);
 updStatus();
 
 // ---------- all airfields, A-Z with search ----------
-const ALL = { n: 100 };
+const ALL = { n: 100 };   // 100 when browsing A-Z, reset to 8 while searching
 function allRender() {
-  if (!$('allDet').open) return;
-  const q = $('allQ').value.trim().toLowerCase(), now = Date.now(), ref = S.running ? refPosition(now) : null, tg = GD.target;
+  const q = $('allQ').value.trim().toLowerCase();
+  if (!q && !$('allDet').open) { $('allHit').innerHTML = ''; return; }
+  const now = Date.now(), ref = S.running ? refPosition(now) : null, tg = GD.target;
   const arr = FIELDS.filter(f => !q || ((f.n || '') + ' ' + (f.id || '')).toLowerCase().includes(q))
     .sort((a, b) => String(a.n || a.id).localeCompare(String(b.n || b.id), 'en', { sensitivity: 'base' }));
   $('allCnt').textContent = `(${FIELDS.length})`;
-  const show = arr.slice(0, ALL.n);
-  $('allList').innerHTML = show.map(f => {
+  const lim = q ? Math.min(ALL.n, 8) : ALL.n, show = arr.slice(0, lim);
+  const html = show.map(f => {
     const sel = tg && tg.lat === f.lat && tg.lon === f.lon, d = ref ? distBrg(ref.lat, ref.lon, f.lat, f.lon) : null, tt = trustTag(f);
-    return `<div class="dv${sel ? ' sel' : ''}" data-key="${f.lat},${f.lon}"><div class="dh"><b>${esc(f.id || '')}</b> ${esc(f.n || '')}</div>` +
+    return `<div class="dv${sel ? ' sel' : ''}" data-key="${f.lat},${f.lon}"><div class="dh"><b>${esc(afCode(f))}</b> ${esc(f.n || f.id || '')}</div>` +
       `<div class="dd">${d ? d.nm.toFixed(1) + ' nm · bearing ' + p3(d.brg) + '°T · ' : ''}${f.e != null && f.e !== '' ? 'elev ' + esc(f.e) + ' ft' : ''}${f.ppr ? ' · PPR' : ''}${esc(frsLine(f))}${tt ? ' · ' + esc(tt) : ''}</div>` +
-      `<div class="gobtn">${sel ? 'Going here: tap to keep' : 'Go to ' + esc(f.id || f.n)}</div></div>`;
+      `<div class="gobtn">${sel ? 'Going here: tap to keep' : 'Go to ' + esc(afName(f))}</div></div>`;
   }).join('') || '<div class="note">No airfields match.</div>';
-  $('allMore').style.display = arr.length > ALL.n ? '' : 'none';
-  $('allMore').textContent = `Show more (${arr.length - ALL.n} left)`;
+  $('allHit').innerHTML = q ? html : '';
+  $('allList').innerHTML = q ? '' : html;
+  $('allMore').style.display = arr.length > lim ? '' : 'none';
+  $('allMore').textContent = `Show more (${arr.length - lim} left)`;
 }
 $('allDet').addEventListener('toggle', allRender);
-$('allQ').addEventListener('input', () => { ALL.n = 100; allRender(); });
-$('allMore').addEventListener('click', () => { ALL.n += 150; allRender(); });
+$('allQ').addEventListener('input', () => { ALL.n = 8; allRender(); });
+$('allMore').addEventListener('click', () => { ALL.n += $('allQ').value.trim() ? 12 : 150; allRender(); });
 
 setInterval(viewTick, 1000);
 setInterval(preRender, 2000);
 setSimUi(); refUi(); applyStage(); preRender();
+
+// ---------- portrait only ----------
+// Installed (home screen) copies are asked for portrait in the manifest; Android also accepts a lock once the app is running.
+// iPhones ignore both, so a landscape phone shows a "turn upright" notice (CSS) instead.
+function lockPortrait() { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('portrait').catch(() => {}); } catch (e) {} }
+lockPortrait(); document.addEventListener('click', lockPortrait, { once: true });

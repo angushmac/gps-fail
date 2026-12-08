@@ -33,7 +33,7 @@ const tasNow = () => GD.userTas != null ? GD.userTas : cruiseTasNow();
 function saveTarget() { try { localStorage.setItem('gpswatch.target', JSON.stringify(GD.target)); } catch (e) {} }
 function setTarget(f) {
   GD.target = { id: f.id || '', n: f.n, lat: f.lat, lon: f.lon, e: f.e, fr: f.fr || '', frs: f.frs || null, cat: f.cat || '' };
-  saveTarget(); startCompass(); log('Going to ' + (f.id || f.n));
+  saveTarget(); startCompass(); log('Going to ' + afShort(f));
   renderGuide(Date.now()); navRender();
   if (typeof onTargetSet === 'function') onTargetSet();
 }
@@ -104,7 +104,7 @@ function guideOnFix(p, now) {
 // A fast moment earlier in the session no longer counts. Otherwise the last measured speed is used.
 const CRUISE_FRAC = 0.6;
 const MPH = 1.15078;
-const ktMph = x => `${Math.round(x)} kt (${Math.round(x * MPH)} mph)`;
+const ktMph = x => `${Math.round(x)}\u00a0kt (${Math.round(x * MPH)}\u00a0mph)`;
 const userSpd = () => GD.userTas != null;
 const cruiseTrusted = () => cfg.drMode === 'cruise' && !!GD.dr && (GD.cruiseOk || GD.dr.plaus);
 const drUsesMeasured = () => !userSpd() && (cfg.drMode === 'measured' || !cruiseTrusted());
@@ -366,9 +366,12 @@ function renderGuide(now) {
   const t = GD.target, l = S.last, dr = GD.dr, ok = compassOk(now), m = measured(now);
   const measuredMode = speedMeasured();
   $('destBar').classList.toggle('none', !t);
-  $('gTitle').textContent = t ? (t.id ? t.id + ' · ' : '') + t.n + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '') + frsLine(t) : 'No destination chosen: tap to choose';
+  $('gTitle').textContent = t ? afFull(t) + (t.e !== '' && t.e != null ? ` · elev ${t.e} ft` : '') + frsLine(t) : 'No destination chosen: tap to choose';
   $('gMode').value = cfg.drMode || 'cruise';
-  if (t) { const g = freqGroups(t); $('radioDest').innerHTML = `<b>${esc(t.id || t.n)}</b> · Position help: ${g.pos.length ? esc(fq(g.pos)) : 'none listed'} · Landing: ${g.land.length ? esc(fq(g.land)) : 'none listed'}`; }
+  if (t) {
+    const L = freqList(t), at = L.filter(x => x.t === 'ATIS'), rest = L.filter(x => x.t !== 'ATIS');
+    $('radioDest').innerHTML = `<b>${esc(afFull(t))}</b>` + (at.length ? `<br>${esc(fq(at))} <i>(listen first)</i>` : '') + `<br>${rest.length ? esc(fq(rest)) : 'No frequency listed'}`;
+  }
   else $('radioDest').textContent = 'No destination chosen.';
   const pos = dr ? { lat: dr.lat, lon: dr.lon } : (l ? { lat: l.lat, lon: l.lon } : null);
   const u = unitCh();
@@ -392,7 +395,7 @@ function renderGuide(now) {
   const altFt = l && l.alt != null ? Math.round(l.alt * FT + (cfg.altOff || 0)) : null;
   $('stAlt').textContent = altFt != null ? String(altFt) : '–';
   const te = t && t.e !== '' && t.e != null ? parseFloat(t.e) : NaN;
-  $('stAltNote').textContent = (altFt != null && isFinite(te) ? `${altFt - te >= 0 ? '+' : '−'}${Math.abs(Math.round(altFt - te))} ft vs ${t.id || t.n} ` : '') + (cfg.altOff ? `(takeoff corr ${cfg.altOff > 0 ? '+' : ''}${Math.round(cfg.altOff)} ft) ` : '');
+  $('stAltNote').textContent = (altFt != null && isFinite(te) ? `${altFt - te >= 0 ? '+' : '−'}${Math.abs(Math.round(altFt - te))} ft vs ${afShort(t)} ` : '') + (cfg.altOff ? `(takeoff corr ${cfg.altOff > 0 ? '+' : ''}${Math.round(cfg.altOff)} ft) ` : '');
 
   // ----- destination figures -----
   let steerT = null, gs = null, bad = '', r = null, cur = null, curSrc = '', desired = null;
@@ -470,6 +473,7 @@ function pickRow(e) {
 }
 $('divList').addEventListener('click', pickRow);
 $('allList').addEventListener('click', pickRow);
+$('allHit').addEventListener('click', pickRow);
 $('gCancel').addEventListener('click', cancelTarget);
 // tap an airfield symbol or label on the map to go there
 $('divMap').addEventListener('click', e => {

@@ -302,18 +302,37 @@
   #optCard select{width:100%;margin:6px 0}
   #bigStart{width:100%;padding:20px;font-size:22px;background:#1f8a4c;margin:10px 0}
   #postSum{font-size:15px;line-height:1.5}
+
+  /* ===== v5.7e ===== */
+  #testBar{position:absolute;bottom:7px;left:12px;transform:none;margin:0;padding:1px 6px;border-radius:5px;font-size:10px;line-height:1.35;letter-spacing:.03em;z-index:3;border-width:1px;white-space:nowrap}
+  #msg:empty{display:none}
+  body.v-fly #msg{position:fixed;left:50%;transform:translateX(-50%);width:calc(100% - 28px);max-width:600px;top:calc(var(--sbh,84px) + 4px);z-index:80;background:#2a1414;border:1px solid #7a1f1f;border-radius:10px;padding:6px 10px;margin:0}
+  body.v-fly #tip{bottom:auto;top:calc(var(--sbh,84px) + 4px)}
+  #radioBar.open #radioBody{position:fixed;left:50%;transform:translateX(-50%);width:100%;max-width:640px;top:var(--sbh,96px);bottom:0;z-index:47;background:var(--bg);overflow:auto;-webkit-overflow-scrolling:touch;padding:8px 12px max(16px,env(safe-area-inset-bottom));margin:0;border-top:2px solid #e5484d;box-sizing:border-box}
+  #radioClose{width:100%;margin:0 0 8px;padding:12px;font-size:16px}
+  #radioBody #callTxt{min-height:110px}
+  .fwide{grid-column:1/-1}
+  #adAddGo{background:#2e8b2a;color:#fff}
+  #addDet{margin:8px 0}
+  #allQ{width:100%;margin:8px 0 4px}
+  #allHit{margin-bottom:6px}
+  #rotWarn{display:none;position:fixed;inset:0;z-index:999;background:rgba(5,10,20,.97);color:#fff;font-size:22px;font-weight:800;text-align:center;align-items:center;justify-content:center;padding:20px}
+  @media (orientation:landscape) and (max-height:520px){ #rotWarn{display:flex} }
+  .gobtn,.dv .dh,.ck .ct,#strip .t,#flyBtns button,#chBtns button,#radioToggle,#destBar,.fb,button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  #destBar .chg{flex:none;font-size:13px;font-weight:800;color:#4dd0ff;white-space:nowrap}
+  .ck .ct b{display:inline-block;min-width:34px;min-height:30px;text-align:center;cursor:pointer;font-size:22px}
 </style>
 </head>
 <body class="v-setup">
 <header>
-  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7d (branch)</small></h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7e (branch)</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
 <div id="status"><canvas id="chart" aria-label="Accuracy over the last 5 minutes"></canvas>
   <div class="mid"><div class="big" id="sBig">READY</div><div class="sub" id="sSub">Tap Start to begin</div><div id="sCnt"></div></div>
-  <button id="btnCallJump" aria-label="Radio and diversion">RADIO</button></div>
-<div id="testBar">TEST: simulated GPS failure (tap to end)</div>
+  <button id="btnCallJump" aria-label="Radio and diversion">RADIO</button>
+  <div id="testBar" role="button">TEST MODE</div></div>
 <div id="msg"></div>
 
 <!-- ================= A. SETUP ================= -->
@@ -338,6 +357,8 @@
   <div class="card" id="updCard"><h2>Airfield data</h2>
     <div class="note" id="updStatus">Not updated yet.</div>
     <button id="btnUpdate" class="sec" style="width:100%;margin:8px 0">Update airfield data (needs data connection)</button>
+    <label class="note" style="display:block;margin:0 0 8px">Also load around another place (optional): an airfield code or name already stored, or latitude, longitude. Separate several with a semicolon. Example: Le Touquet is <b>50.517, 1.621</b>.
+      <input id="updAround" type="text" placeholder="e.g. 50.517, 1.621" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="width:100%;margin-top:4px"></label>
     <button id="btnTidy" class="sec" style="width:100%;margin:0 0 8px">Tidy: remove downloaded airfields beyond 150 nm</button>
     <div class="note" id="updInfo"></div>
     <details><summary>Data source address</summary><input id="updUrl" type="url" style="width:100%;margin-top:6px"><div class="note">Update fetches airfields within 150 nm of where you are and of your chosen destination. It adds and updates; it never deletes, and your own entries are kept. "Undo last import" is under Airfields.</div></details>
@@ -383,23 +404,23 @@
   <div class="note" id="fMsg"></div>
   <div class="fld"><input id="fSearch" type="search" placeholder="Search name or code to edit or delete" style="grid-column:1/-1"></div>
   <div id="fResults"></div>
+  <div class="note" style="margin-top:10px"><b id="fFormTitle">Add an airfield</b> (private or farm strips too).
+  Coordinates: decimal degrees, <b>minus for south or west</b> (e.g. 52.1234 and -1.2345), or with letters (1.2345 W, or 52 07.4 N). Elevation in feet and radio frequency (e.g. 122.455) are optional.</div>
+  <button id="fUse" class="sec" style="width:100%">Use my position for latitude, longitude and elevation</button>
+  <div class="fld">
+    <input id="fName" placeholder="Name" autocomplete="off" autocapitalize="words">
+    <input id="fId" placeholder="Code (optional)" autocomplete="off" autocapitalize="characters">
+    <input id="fLat" placeholder="Latitude 52.1234" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input id="fLon" placeholder="Longitude -1.2345" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input id="fElev" placeholder="Elev ft (optional)" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input id="fFreq" placeholder="MHz (optional)" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button id="fAdd" class="sec fwide">Add airfield</button>
+    <button id="fCancel" class="sec fwide" style="display:none">Cancel edit</button>
+  </div>
   <div class="note" style="margin-top:10px"><b>Import</b> a CSV (e.g. OurAirports <i>airports.csv</i>) or a JSON list of
   {"name","id","lat","lon","elev","freq"}. Stored on this device for offline use. You can also import OurAirports <i>airport-frequencies.csv</i> to add radio frequencies to your airfields. A JSON dataset file (<b>gps-fail-airfields/1</b>: several frequencies, runways, validity dates; see the templates folder) replaces only its own dataset. A re-import of a plain CSV replaces the plain imported fields. Airfields you add or edit yourself, and curated datasets, are never overwritten.</div>
   <div class="fld"><input id="fCountry" type="text" value="GB" placeholder="Country codes, e.g. GB,IE,FR">
   <input id="fileIn" type="file" accept=".csv,.json,.txt"></div>
-  <div class="note" style="margin-top:10px"><b id="fFormTitle">Add an airfield</b> (private or farm strips too).
-  Coordinates: decimal degrees, <b>minus for south or west</b> (e.g. 52.1234 and -1.2345), or with letters (1.2345 W, or 52 07.4 N). Elevation in feet and radio frequency (e.g. 122.455) are optional.</div>
-  <div class="fld">
-    <input id="fName" placeholder="Name" autocomplete="off" autocapitalize="words">
-    <input id="fId" placeholder="Code (optional)" autocomplete="off" autocapitalize="characters">
-    <input id="fLat" placeholder="Latitude e.g. 52.1234" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-    <input id="fLon" placeholder="Longitude e.g. -1.2345" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-    <input id="fElev" placeholder="Elevation ft (optional)" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-    <input id="fFreq" placeholder="Frequency MHz (optional)" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-    <button id="fUse" class="sec">Use my position</button>
-    <button id="fAdd" class="sec">Add airfield</button>
-    <button id="fCancel" class="sec" style="display:none">Cancel edit</button>
-  </div>
   <div id="dsList"></div>
   <button id="fUndo" class="sec" style="width:100%;margin-bottom:6px;display:none">Undo last import</button>
   <button id="fClear" class="sec stop" style="width:100%">Delete all airfields</button>
@@ -444,7 +465,7 @@
 
 <!-- ================= B / C. FLIGHT ================= -->
 <div id="vFly" class="view"><div id="flyMain">
-  <div id="destBar" class="none"><span id="gTitle">No destination chosen: tap to choose</span><button id="gComp" class="sec">Enable compass</button></div>
+  <div id="destBar" class="none"><span id="gTitle">No destination chosen: tap to choose</span><span class="chg">Change ▸</span><button id="gComp" class="sec">Enable compass</button></div>
   <div id="stage" class="roseMain">
     <div class="pane" id="paneRose"><canvas id="rose" aria-label="Compass rose"></canvas></div>
     <div class="pane" id="paneMap"><canvas id="divMap" aria-label="North-up map of nearby airfields"></canvas>
@@ -462,6 +483,7 @@
   </div>
   <div id="radioBar"><button id="radioToggle"><span>RADIO</span><span id="radioFreq">121.500</span><span id="radioArrow">▾</span></button>
     <div id="radioBody">
+      <button id="radioClose" class="sec">Close radio ▾</button>
       <div class="note" id="radioDest"></div>
       <div class="note" id="radioWarn" style="color:#ffd166">Frequencies and airfield data may be out of date. Check the current AIP and NOTAMs.</div>
       <div id="freqBar"><button id="fbOne" class="fb"><span class="fl" id="fbName">Distress &amp; Diversion</span><span class="fv" id="fbVal">121.500</span><span class="fs" id="fbSw">tap to switch</span></button></div>
@@ -533,12 +555,27 @@
   <div id="chPick"><div id="chPickTx"></div><div class="two"><button id="chPickGo" class="primary">Go to this airfield</button><button id="chPickNo" class="sec">Cancel</button></div></div>
   <button id="sugg" style="display:none"></button>
   <button id="homeGo" class="sec" style="display:none;width:100%;margin:6px 0"></button>
+  <input id="allQ" type="search" placeholder="Search any airfield by name or code" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div id="allHit"></div>
   <div class="note" id="divHdr"></div>
   <label class="note" style="display:block;margin:4px 0"><input type="checkbox" id="chAll"> Show all strips on the map and nearest list (unverified, no frequency)</label>
   <div id="divList"></div>
-  <details id="allDet"><summary>All airfields A–Z <span id="allCnt"></span></summary>
-    <input id="allQ" type="search" placeholder="Search name or code" autocomplete="off">
+  <details id="allDet"><summary>Browse all airfields A–Z <span id="allCnt"></span></summary>
     <div id="allList"></div><button id="allMore" class="sec" style="width:100%;display:none">Show more</button></details>
+  <details id="addDet"><summary>Add an airfield (not in the list)</summary>
+    <div class="note" style="margin:6px 0">Name and position are needed. The position fills in from where you are now (the estimated position if the GPS has failed): check it, or type your own.</div>
+    <div class="fld">
+      <input id="adName" placeholder="Name" autocomplete="off" autocapitalize="words">
+      <input id="adId" placeholder="Code (optional)" autocomplete="off" autocapitalize="characters">
+      <input id="adLat" placeholder="Latitude" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input id="adLon" placeholder="Longitude" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input id="adElev" placeholder="Elev ft (optional)" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input id="adFreq" placeholder="MHz (optional)" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button id="adUse" class="sec fwide">Use my position now</button>
+      <button id="adAdd" class="sec">Add</button>
+      <button id="adAddGo" class="primary">Add and go there</button>
+    </div>
+    <div class="note" id="adMsg"></div></details>
   <div class="two" style="margin-top:8px"><button id="gCancel" class="sec">Cancel destination</button><button id="chHome" class="sec">★ Make selected my home base</button></div>
   <div id="chBtns"><button id="chDone" class="primary">Done</button><button id="chRadio" class="sec">Radio ▸</button></div>
 </div>
@@ -546,6 +583,7 @@
 <!-- ================= GPS FAILURE CHECK ================= -->
 <div id="vCheck">
   <h2>GPS problem: check these 3 things</h2>
+  <div class="note" style="margin:0 0 6px">Tap a circle to tick or un-tick it.</div>
   <div class="ck" id="ckA"><div class="ct"><b id="ckAm">○</b> 1 · Hold the phone FLAT, top pointing exactly forward</div><div class="note" id="ckAt"></div><button id="ckAcomp" class="sec" style="display:none">Enable compass</button></div>
   <div class="ck" id="ckB"><div class="ct"><b id="ckBm">○</b> 2 · Speed you are flying</div>
     <div class="spdrow"><button id="ckDn" class="sec">−5</button><div id="ckSpd">–</div><button id="ckUp" class="sec">+5</button></div>
@@ -558,12 +596,16 @@
 <div id="menu" role="dialog" aria-label="Menu">
   <button id="mnSwap" class="sec">Swap compass and map</button>
   <button id="mnDivert" class="sec">Choose or confirm destination</button>
+  <button id="mnAdd" class="sec">Add an airfield here</button>
+  <button id="mnTracks" class="sec">Saved tracks (flight keeps running)</button>
   <div id="mnSimOn"><button id="btnSim" class="sec">Simulate GPS loss</button></div>
   <div id="mnSimOff"><div class="note">Simulated failures are disallowed for this flight.</div><button id="mnAllow" class="sec">Allow them (restarts monitoring; destination and speed are kept)</button></div>
   <button id="mnClose" class="sec">Close menu</button>
 </div>
 
 <div id="legacy"><button id="btnDiv"></button><button id="mapTrack"></button><button id="mapClose"></button><button id="gMap"></button><div id="gMsg"></div><select id="selPhase"><option value="auto"></option><option value="climb"></option><option value="cruise"></option><option value="descent"></option></select><button id="btnStart"></button></div>
+
+<div id="rotWarn">Turn the phone upright (portrait).<br><small>GPS FAIL is designed for portrait only.</small></div>
 
 <div id="tip" role="status" aria-live="polite"><div id="tipTxt"></div><div id="tipSub"></div><button id="tipX" aria-label="Dismiss">✕</button></div>
 
