@@ -12,6 +12,8 @@ function setView(v) {
   document.body.classList.add('v-' + v);
   if (v !== 'fly') { closeChooser(); closeCheck(); }
   closeMenu();
+  if (v === 'setup') { $('stTrkBox').appendChild($('trkCard')); $('trkCard').open = false; try { renderTracks(); } catch (e) {} }
+  else if (v === 'post') { $('vPost').insertBefore($('trkCard'), $('btnNew').parentNode); $('trkCard').open = true; }
   window.scrollTo(0, 0);
   if (v === 'fly') { document.documentElement.style.setProperty('--sbh', Math.round($('status').getBoundingClientRect().bottom) + 'px'); applyStage(); setTimeout(() => { renderGuide(Date.now()); navRender(); }, 50); }
 }
@@ -38,7 +40,7 @@ function openChooser() {
   document.documentElement.style.setProperty('--sbh', Math.max(0, Math.round(sb)) + 'px');
   VIEW.chooserOpen = true; document.body.classList.add('chooser');
   $('chMapBox').appendChild($('paneMap'));           // the map comes first in this view
-  NAV.thumbBR = false; NAV.chooseR = null; VIEW.fitPending = true; VIEW.pick = null; NAV.pickF = null; pickRefresh();
+  NAV.thumbBR = false; NAV.chooseR = null; NAV.R0 = null; VIEW.fitPending = true; VIEW.pick = null; NAV.pickF = null; pickRefresh();
   closeMenu(); chooserRefresh(); fitChooserMap(); navRender();
 }
 function closeChooser() {
@@ -51,7 +53,7 @@ function fitChooserMap() {
   const ref = S.running ? refPosition(Date.now()) : null; if (!ref) return;
   VIEW.fitPending = false;
   const c = nearestFields(ref, 150, 60), need = c.length >= 3 ? c[2].nm * 1.15 : 150;
-  NAV.chooseR = MAP_STEPS.find(x => x >= need) || MAP_STEPS[MAP_STEPS.length - 1];
+  NAV.chooseR = MAP_STEPS.find(x => x >= need) || MAP_STEPS[MAP_STEPS.length - 1]; NAV.R0 = NAV.chooseR;
   navRender();
 }
 // a tap (map, list or A-Z) only highlights; the destination changes when "Go to this airfield" is pressed
@@ -62,7 +64,7 @@ function pickFromMap(f) {
 }
 function pickRefresh() {
   const f = VIEW.pick, box = $('chPick');
-  box.classList.toggle('on', !!f); if (!f) return;
+  box.classList.toggle('on', !!f); document.body.classList.toggle('picking', !!f); if (!f) return;
   const ref = refPosition(Date.now()), same = GD.target && GD.target.lat === f.lat && GD.target.lon === f.lon;
   let line = '';
   if (ref) {
@@ -79,7 +81,8 @@ $('chPickGo').addEventListener('click', () => {
   if (!same) setTarget(f);
   pickRefresh(); navRender();
 });
-$('chPickNo').addEventListener('click', () => { VIEW.pick = null; NAV.pickF = null; pickRefresh(); navRender(); });
+$('chPickAgain').addEventListener('click', () => { VIEW.pick = null; NAV.pickF = null; pickRefresh(); navRender(); try { $('vChoose').scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { $('vChoose').scrollTop = 0; } });
+$('chPickNo').addEventListener('click', () => { VIEW.pick = null; NAV.pickF = null; pickRefresh(); navRender(); closeChooser(); });   // leave the chooser; the destination stays as it was
 function onTargetSet() { chooserRefresh(); allRender(); }
 function chooserRefresh() {
   const bad = S.running && S.level >= 2;
@@ -103,11 +106,11 @@ $('chHome').addEventListener('click', () => {
 });
 
 // ---------- GPS failure check (first screen of view e): flat compass, speed, wind, then on to the chooser ----------
-VIEW.chk = { a: null, spd: null, wind: null };
+VIEW.chk = { a: null, spd: null, wind: null, d: null };
 function openCheck() {
   if (!S.running) return;
   document.documentElement.style.setProperty('--sbh', Math.max(0, Math.round($('status').getBoundingClientRect().bottom)) + 'px');
-  VIEW.chk = { a: null, spd: null, wind: null }; document.body.classList.add('check'); checkRefresh();
+  VIEW.chk = { a: null, spd: null, wind: null, d: null }; document.body.classList.add('check'); checkRefresh();
 }
 function closeCheck() { document.body.classList.remove('check'); }
 function checkRefresh() {
@@ -126,15 +129,19 @@ function checkRefresh() {
   $('ckW').textContent = w ? `From ${p3(w.from)}°T, ${ktm(w.spd)}` : (NAV.windLock ? 'Calm assumed' : 'No wind estimate: calm assumed');
   $('ckCt').textContent = w ? `${w.conf} confidence, worked out ${ageStr((now - w.at) / 1000)} ago. A wrong wind moves the position estimate, so check it against what you know.` : '';
   $('ckC').classList.toggle('done', okC); $('ckCm').textContent = okC ? '✓' : '○';
-  VIEW.shown = { a: okA, spd: okB, wind: okC };
+  const okD = VIEW.chk.d === true;
+  $('ckD').classList.toggle('done', okD); $('ckDm').textContent = okD ? '✓' : '○';
+  $('ckNext').disabled = !okD; $('ckNext').textContent = okD ? 'Next: confirm destination or choose a diversion ▸' : 'Tick box 4 to continue';
+  VIEW.shown = { a: okA, spd: okB, wind: okC, d: okD };
 }
 // tap a box (or its heading) to tick or un-tick it; a manual choice stays until the check is opened again
-[['ckA', 'a'], ['ckB', 'spd'], ['ckC', 'wind']].forEach(([id, k]) => $(id).querySelector('.ct').addEventListener('click', () => { VIEW.chk[k] = !(VIEW.shown && VIEW.shown[k]); checkRefresh(); }));
+[['ckA', 'a'], ['ckB', 'spd'], ['ckC', 'wind'], ['ckD', 'd']].forEach(([id, k]) => $(id).querySelector('.ct').addEventListener('click', () => { VIEW.chk[k] = !(VIEW.shown && VIEW.shown[k]); checkRefresh(); }));
 $('ckAcomp').addEventListener('click', () => { $('gComp').click(); setTimeout(checkRefresh, 600); });
 $('ckCruise').addEventListener('click', () => { setUserSpd(cfg.cruiseTas); checkRefresh(); });
 $('ckUp').addEventListener('click', () => { spdStep(1); checkRefresh(); });
 $('ckDn').addEventListener('click', () => { spdStep(-1); checkRefresh(); });
 $('ckBok').addEventListener('click', () => { VIEW.chk.spd = true; if ($('drConfirm').style.display !== 'none') $('drConfirm').click(); checkRefresh(); });
+$('ckDok').addEventListener('click', () => { VIEW.chk.d = true; checkRefresh(); });
 $('ckCok').addEventListener('click', () => { VIEW.chk.wind = true; checkRefresh(); });
 $('ckCcalm').addEventListener('click', () => { NAV.wind = null; NAV.windLock = true; VIEW.chk.wind = true; navRender(); renderGuide(Date.now()); checkRefresh(); });
 $('ckNext').addEventListener('click', () => { closeCheck(); openChooser(); });
@@ -168,11 +175,11 @@ $('addDet').addEventListener('toggle', () => { if ($('addDet').open) cFill(false
 $('mnAdd').addEventListener('click', () => { closeMenu(); openChooser(); $('addDet').open = true; cFill(false); setTimeout(() => $('addDet').scrollIntoView({ block: 'start' }), 60); });
 
 // ---------- radio drawer ----------
-function openRadioDrawer() { $('radioBar').classList.add('open'); $('radioArrow').textContent = '▴'; $('callDet').open = true; }
-$('radioToggle').addEventListener('click', () => {
-  const o = $('radioBar').classList.toggle('open'); $('radioArrow').textContent = o ? '▴' : '▾'; $('callDet').open = true;
-});
-$('radioClose').addEventListener('click', () => { $('radioBar').classList.remove('open'); $('radioArrow').textContent = '▾'; });
+function setRadioOpen(o) { $('radioBar').classList.toggle('open', o); document.body.classList.toggle('radioOpen', o); $('radioArrow').textContent = o ? '▴' : '▾'; if (o) { $('callDet').open = true; $('radioBody').scrollTop = 0; } }
+function openRadioDrawer() { setRadioOpen(true); }
+$('radioToggle').addEventListener('click', () => setRadioOpen(!$('radioBar').classList.contains('open')));
+$('radioClose').addEventListener('click', () => setRadioOpen(false));
+$('radioClose2').addEventListener('click', () => setRadioOpen(false));
 $('callDet').open = true;
 $('callDet').addEventListener('toggle', () => { $('callDet').open = true; });
 
@@ -330,7 +337,7 @@ function viewTick() {
   if (run) document.documentElement.style.setProperty('--sbh', Math.round($('status').getBoundingClientRect().bottom) + 'px');
 }
 // ---------- airfield data update (UK, France), merged over what is stored ----------
-const DATA_URL_DEFAULT = 'https://angushmac.github.io/gps-fail-data-refresher/data/index.json', UPD_R = 150;
+const DATA_URL_DEFAULT = 'https://angushmac.github.io/gps-fail-data-refresher/data/index.json', UPD_HOME = 200, UPD_EXTRA = 100, UPD_MAXC = 3;   // radius (nm) around the start and destination, and around each extra centre (up to 3)
 const dataUrl = () => { try { return localStorage.getItem('gpswatch.dataUrl') || DATA_URL_DEFAULT; } catch (e) { return DATA_URL_DEFAULT; } };
 $('updUrl').value = dataUrl();
 $('updUrl').addEventListener('change', () => { try { const v = $('updUrl').value.trim(); if (v) localStorage.setItem('gpswatch.dataUrl', v); else { localStorage.removeItem('gpswatch.dataUrl'); $('updUrl').value = DATA_URL_DEFAULT; } } catch (e) {} });
@@ -345,26 +352,28 @@ function aroundPts() {            // extra centres typed by the pilot: "lat, lon
   const out = [], bad = [];
   String($('updAround').value || '').split(';').map(x => x.trim()).filter(Boolean).forEach(t => {
     const m = t.split(/[,\s]+(?=[-+\d]|[NSEW]\b)/i);
-    if (/\d/.test(t) && m.length >= 2) { const la = parseCoord(m[0], true), lo = parseCoord(m.slice(1).join(' '), false); if (!isNaN(la) && !isNaN(lo)) { out.push({ lat: la, lon: lo }); return; } }
+    if (/\d/.test(t) && m.length >= 2) { const la = parseCoord(m[0], true), lo = parseCoord(m.slice(1).join(' '), false); if (!isNaN(la) && !isNaN(lo)) { out.push({ lat: la, lon: lo, r: UPD_EXTRA }); return; } }
     const q = t.toLowerCase(), f = FIELDS.find(x => String(x.id || '').toLowerCase() === q) || FIELDS.find(x => String(x.n || '').toLowerCase().includes(q));
-    if (f) out.push({ lat: f.lat, lon: f.lon }); else bad.push(t);
+    if (f) out.push({ lat: f.lat, lon: f.lon, r: UPD_EXTRA }); else bad.push(t);
   });
-  return { out, bad };
+  const extra = Math.max(0, out.length - UPD_MAXC);
+  return { out: out.slice(0, UPD_MAXC), bad, extra };
 }
 const posNow = () => new Promise(res => {
   if (S.last) return res({ lat: S.last.lat, lon: S.last.lon });
   if (!navigator.geolocation) return res(null);
   navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lon: p.coords.longitude }), () => res(null), { timeout: 8000, maximumAge: 600000 });
 });
-const inBox = (p, bb) => { const dl = UPD_R / 60, dn = UPD_R / 60 / Math.max(0.2, Math.cos(rad(p.lat))); return p.lat >= bb[0] - dl && p.lat <= bb[2] + dl && p.lon >= bb[1] - dn && p.lon <= bb[3] + dn; };
+const inBox = (p, bb) => { const dl = p.r / 60, dn = p.r / 60 / Math.max(0.2, Math.cos(rad(p.lat))); return p.lat >= bb[0] - dl && p.lat <= bb[2] + dl && p.lon >= bb[1] - dn && p.lon <= bb[3] + dn; };
 async function updateData() {
   const info = $('updInfo'), btn = $('btnUpdate');
   if (navigator.onLine === false) { info.textContent = 'No data connection: try again when you have wifi or mobile data.'; return; }
   btn.disabled = true; info.textContent = 'Finding your position…';
   try {
-    const pts = [], a = await posNow(); if (a) pts.push(a);
-    if (GD.target) pts.push({ lat: GD.target.lat, lon: GD.target.lon });
+    const pts = [], a = await posNow(); if (a) pts.push({ lat: a.lat, lon: a.lon, r: UPD_HOME });
+    if (GD.target) pts.push({ lat: GD.target.lat, lon: GD.target.lon, r: UPD_HOME });
     const ar = aroundPts(); ar.out.forEach(p => pts.push(p));
+    if (ar.extra) { info.textContent = `Only the first ${UPD_MAXC} extra places are used (${ar.extra} ignored).`; }
     if (ar.bad.length) { info.textContent = 'Not understood: ' + ar.bad.join('; ') + '. Use latitude, longitude (e.g. 50.517, 1.621), or a code or name already stored.'; return; }
     if (!pts.length) { info.textContent = 'No start point or destination yet: allow location, choose a destination, or type a place in the box above.'; return; }
     const idx = await (await fetch(dataUrl(), { cache: 'no-store' })).json();
@@ -378,7 +387,7 @@ async function updateData() {
       info.textContent = 'Downloading ' + f.country + '…';
       const doc = await (await fetch(base + f.file, { cache: 'no-store' })).json();
       const r = parseDatasetJSON(doc); bad += r.bad;
-      const near = r.out.filter(x => pts.some(p => distBrg(p.lat, p.lon, x.lat, x.lon).nm <= UPD_R));
+      const near = r.out.filter(x => pts.some(p => distBrg(p.lat, p.lon, x.lat, x.lon).nm <= p.r));
       const byId = new Map(); FIELDS.forEach((x, i) => { if (x.id) byId.set(idOf(x), i); });
       for (const nf of near) {
         const k = idOf(nf);
@@ -396,14 +405,14 @@ async function updateData() {
 }
 $('btnUpdate').addEventListener('click', updateData);
 async function tidyData() {
-  const info = $('updInfo'), pts = [], a = await posNow(); if (a) pts.push(a);
-  if (GD.target) pts.push({ lat: GD.target.lat, lon: GD.target.lon });
+  const info = $('updInfo'), pts = [], a = await posNow(); if (a) pts.push({ lat: a.lat, lon: a.lon, r: UPD_HOME });
+  if (GD.target) pts.push({ lat: GD.target.lat, lon: GD.target.lon, r: UPD_HOME });
   aroundPts().out.forEach(p => pts.push(p));
   if (!pts.length) { info.textContent = 'Need a start point or a destination first.'; return; }
-  const far = f => f.ds && !f.m && !pts.some(p => distBrg(p.lat, p.lon, f.lat, f.lon).nm <= UPD_R);
+  const far = f => f.ds && !f.m && !pts.some(p => distBrg(p.lat, p.lon, f.lat, f.lon).nm <= p.r);
   const n = FIELDS.filter(far).length;
-  if (!n) { info.textContent = 'Nothing to tidy: every downloaded airfield is within 150 nm.'; return; }
-  if (!confirm(`Remove ${n} downloaded airfields more than 150 nm from your start and destination? Your own entries are kept. "Undo last import" can bring them back.`)) return;
+  if (!n) { info.textContent = 'Nothing to tidy: every downloaded airfield is within range.'; return; }
+  if (!confirm(`Remove ${n} downloaded airfields outside 200 nm of your start and destination (and 100 nm of any extra place)? Your own entries are kept. "Undo last import" can bring them back.`)) return;
   snapshotForUndo('before tidy');
   FIELDS = FIELDS.filter(f => !far(f)); saveFields(); updStatus(); allRender(); navRender();
   info.textContent = `Removed ${n} downloaded airfields. ${FIELDS.length} remain.`;
@@ -423,9 +432,9 @@ function allRender() {
   const lim = q ? Math.min(ALL.n, 8) : ALL.n, show = arr.slice(0, lim);
   const html = show.map(f => {
     const sel = tg && tg.lat === f.lat && tg.lon === f.lon, d = ref ? distBrg(ref.lat, ref.lon, f.lat, f.lon) : null, tt = trustTag(f);
-    return `<div class="dv${sel ? ' sel' : ''}" data-key="${f.lat},${f.lon}"><div class="dh"><b>${esc(afCode(f))}</b> ${esc(f.n || f.id || '')}</div>` +
-      `<div class="dd">${d ? d.nm.toFixed(1) + ' nm · bearing ' + p3(d.brg) + '°T · ' : ''}${f.e != null && f.e !== '' ? 'elev ' + esc(f.e) + ' ft' : ''}${f.ppr ? ' · PPR' : ''}${esc(frsLine(f))}${tt ? ' · ' + esc(tt) : ''}</div>` +
-      `<div class="gobtn">${sel ? 'Going here: tap to keep' : 'Go to ' + esc(afName(f))}</div></div>`;
+    return `<div class="dv${sel ? ' sel' : ''}" data-key="${f.lat},${f.lon}"><div class="dl"><div class="dh"><b>${esc(afCode(f))}</b> ${esc(f.n || f.id || '')}</div>` +
+      `<div class="dd">${d ? d.nm.toFixed(1) + ' nm · bearing ' + p3(d.brg) + '°T · ' : ''}${f.e != null && f.e !== '' ? 'elev ' + esc(f.e) + ' ft' : ''}${f.ppr ? ' · PPR' : ''}${esc(frsLine(f))}${tt ? ' · ' + esc(tt) : ''}</div></div>` +
+      `<div class="gobtn">${sel ? 'Going ✓' : 'Go'}</div></div>`;
   }).join('') || '<div class="note">No airfields match.</div>';
   $('allHit').innerHTML = q ? html : '';
   $('allList').innerHTML = q ? '' : html;
@@ -445,3 +454,35 @@ setSimUi(); refUi(); applyStage(); preRender();
 // iPhones ignore both, so a landscape phone shows a "turn upright" notice (CSS) instead.
 function lockPortrait() { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('portrait').catch(() => {}); } catch (e) {} }
 lockPortrait(); document.addEventListener('click', lockPortrait, { once: true });
+
+// ---------- chooser: zoom slider, search box that stays in view ----------
+$('chZoom').addEventListener('input', () => { NAV.chooseR = zToR(+$('chZoom').value); navRender(); });
+const vvp = window.visualViewport;
+function kbUpdate() {
+  if (!vvp) return;
+  const kb = Math.max(0, Math.round(window.innerHeight - vvp.height - vvp.offsetTop));
+  document.documentElement.style.setProperty('--kb', (kb > 80 ? kb : 0) + 'px');
+}
+if (vvp) { vvp.addEventListener('resize', kbUpdate); vvp.addEventListener('scroll', kbUpdate); }
+$('allQ').addEventListener('focus', () => {
+  document.body.classList.add('typing');
+  setTimeout(() => { kbUpdate(); window.scrollTo(0, 0); try { $('srchBox').scrollIntoView({ block: 'start' }); } catch (e) {} }, 350);
+});
+$('allQ').addEventListener('blur', () => setTimeout(() => { document.body.classList.remove('typing'); kbUpdate(); }, 200));
+
+// ---------- delete tracks older than N days ----------
+try { const d = localStorage.getItem('gpswatch.trkDays'); if (d) $('trkDays').value = d; } catch (e) {}
+$('trkOld').addEventListener('click', async () => {
+  const d = Math.floor(+$('trkDays').value);
+  if (!(d >= 1)) { alert('Enter a number of days (1 or more).'); return; }
+  try { localStorage.setItem('gpswatch.trkDays', String(d)); } catch (e) {}
+  const cut = Date.now() - d * 86400000;
+  const old = (await listTracks()).filter(m => m.id !== REC.id && (m.end || m.start) < cut);
+  if (!old.length) { alert('No saved tracks are older than ' + d + ' days.'); return; }
+  if (!confirm(`Delete ${old.length} track${old.length === 1 ? '' : 's'} older than ${d} days (about ${fmtBytes(old.reduce((s, m) => s + m.n * 55, 0))})? This cannot be undone.`)) return;
+  for (const m of old) await deleteTrack(m.id);
+  renderTracks(); refreshStorage();
+});
+
+// saved tracks sit at the bottom of the set-up screen when the app opens there
+if (!document.body.classList.contains('v-post') && !document.body.classList.contains('v-fly')) { $('stTrkBox').appendChild($('trkCard')); $('trkCard').open = false; try { renderTracks(); } catch (e) {} }

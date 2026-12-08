@@ -321,11 +321,32 @@
   .gobtn,.dv .dh,.ck .ct,#strip .t,#flyBtns button,#chBtns button,#radioToggle,#destBar,.fb,button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   #destBar .chg{flex:none;font-size:13px;font-weight:800;color:#4dd0ff;white-space:nowrap}
   .ck .ct b{display:inline-block;min-width:34px;min-height:30px;text-align:center;cursor:pointer;font-size:22px}
+
+  /* ===== v5.7f ===== */
+  .dv{display:flex;align-items:center;gap:10px}
+  .dv .dl{flex:1;min-width:0}
+  .dv .dh{font-size:16px}
+  .dv .dd{font-size:13px}
+  .dv .gobtn{margin:0;flex:none;padding:10px 14px;min-width:60px;font-size:16px}
+  #chPick{position:sticky;bottom:0;z-index:7;margin:6px 0 0}
+  #chPick .primary{width:100%;margin-bottom:8px}
+  body.picking #chBtns{display:none}
+  #srchBox{position:sticky;top:0;z-index:6;background:var(--bg);padding:6px 0 4px}
+  #srchBox #allQ{margin:0}
+  body.typing #chBtns{display:none}
+  #vChoose{bottom:var(--kb,0px)}
+  #chZoomBox{display:flex;align-items:center;gap:8px;margin:2px 0 6px}
+  #chZoom{flex:1;height:36px;min-width:0}
+  body.radioOpen #msg,body.radioOpen #tip{display:none!important}
+  #radioClose{position:sticky;top:0;z-index:5}
+  #ckNext:disabled{opacity:.45}
+  #stTrkBox{display:none;margin:10px 0}
+  body.v-setup #stTrkBox{display:block}
 </style>
 </head>
 <body class="v-setup">
 <header>
-  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7e (branch)</small></h1>
+  <h1>GPS FAIL <small id="ver" style="font-size:11px;font-weight:400;color:var(--dim)">v5.7f (branch)</small></h1>
   <span><span id="bat" style="display:none"></span><span id="net">online</span></span>
 </header>
 
@@ -357,11 +378,11 @@
   <div class="card" id="updCard"><h2>Airfield data</h2>
     <div class="note" id="updStatus">Not updated yet.</div>
     <button id="btnUpdate" class="sec" style="width:100%;margin:8px 0">Update airfield data (needs data connection)</button>
-    <label class="note" style="display:block;margin:0 0 8px">Also load around another place (optional): an airfield code or name already stored, or latitude, longitude. Separate several with a semicolon. Example: Le Touquet is <b>50.517, 1.621</b>.
+    <label class="note" style="display:block;margin:0 0 8px">Also load around up to 3 other places (100 nm each; your start and destination get 200 nm). Use an airfield code or name already stored, or latitude, longitude, separated by semicolons. Example: Le Touquet is <b>50.517, 1.621</b>.
       <input id="updAround" type="text" placeholder="e.g. 50.517, 1.621" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="width:100%;margin-top:4px"></label>
-    <button id="btnTidy" class="sec" style="width:100%;margin:0 0 8px">Tidy: remove downloaded airfields beyond 150 nm</button>
+    <button id="btnTidy" class="sec" style="width:100%;margin:0 0 8px">Tidy: remove downloaded airfields out of range</button>
     <div class="note" id="updInfo"></div>
-    <details><summary>Data source address</summary><input id="updUrl" type="url" style="width:100%;margin-top:6px"><div class="note">Update fetches airfields within 150 nm of where you are and of your chosen destination. It adds and updates; it never deletes, and your own entries are kept. "Undo last import" is under Airfields.</div></details>
+    <details><summary>Data source address</summary><input id="updUrl" type="url" style="width:100%;margin-top:6px"><div class="note">Update fetches airfields within 200 nm of where you are and of your chosen destination, and within 100 nm of each extra place (up to 3). It adds and updates; it never deletes, and your own entries are kept. "Undo last import" is under Airfields.</div></details>
   </div>
   <button id="bigStart" class="">Start</button>
   <button id="btnTracksOpen" class="sec" style="width:100%;margin-bottom:8px">Saved tracks and analysis ▸</button>
@@ -499,6 +520,7 @@
   <div id="callTxt" contenteditable="true" spellcheck="false" autocapitalize="none" role="textbox" aria-label="Radio call text"></div>
   <div class="note" id="cNote" style="color:#ffb4b4"></div>
   <div class="row" style="margin:6px 0"><button id="cReset" class="sec">Reset to suggested text</button></div>
+  <button id="radioClose2" class="sec" style="width:100%;margin:6px 0 24px;padding:14px">Close radio ▾</button>
   <div class="note">Dotted-underlined words update by themselves (position, time since last fix, heading, airfield). Grey brackets are for you to fill in: tap one and type. Everything else can be edited, and your edits are kept. The airfield named is the one you chose with Go to, otherwise the nearest one. This is a suggested wording only: check it against current UK radiotelephony guidance and your training.</div>
 </details>
 
@@ -533,12 +555,15 @@
   </details>
 </div>
 
+<div id="stTrkBox"></div>
+
 <!-- ================= D. POST FLIGHT ================= -->
 <div id="vPost" class="view">
   <div class="card"><h2>Last flight</h2><div id="postSum">No flight yet.</div></div>
   <details open id="trkCard"><summary>Saved tracks</summary>
   <div class="note" id="trkInfo" style="margin-top:8px"></div>
   <div id="trkList"></div>
+  <div class="trkOld" style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="note" style="margin:0">Delete tracks older than</span><input id="trkDays" type="number" inputmode="numeric" min="1" max="3650" value="30" style="width:76px"><span class="note" style="margin:0">days</span><button id="trkOld" class="sec stop mini">Delete</button></div>
   <button id="trkClear" class="sec stop" style="width:100%;margin-top:8px;display:none">Delete all tracks</button>
 </details>
 
@@ -552,10 +577,11 @@
   <div id="chWarn">GPS problem: suggest using the aircraft's non-GPS navigation, and treat this phone's position as unverified and uncertified information.</div>
   <div class="note" id="chHint"></div>
   <div id="chMapBox"></div>
-  <div id="chPick"><div id="chPickTx"></div><div class="two"><button id="chPickGo" class="primary">Go to this airfield</button><button id="chPickNo" class="sec">Cancel</button></div></div>
+  <div id="chZoomBox"><span class="note" style="margin:0">Zoom</span><input id="chZoom" type="range" min="0" max="1000" step="1" aria-label="Map zoom: slide to see airfields further away"><span id="chZoomTx" class="note" style="margin:0;min-width:56px;text-align:right"></span></div>
+  <div id="chPick"><div id="chPickTx"></div><button id="chPickGo" class="primary">Go to this airfield</button><div class="two"><button id="chPickAgain" class="sec">Choose another airfield</button><button id="chPickNo" class="sec">Cancel choice</button></div></div>
   <button id="sugg" style="display:none"></button>
   <button id="homeGo" class="sec" style="display:none;width:100%;margin:6px 0"></button>
-  <input id="allQ" type="search" placeholder="Search any airfield by name or code" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div id="srchBox"><input id="allQ" type="search" placeholder="Search any airfield by name or code" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
   <div id="allHit"></div>
   <div class="note" id="divHdr"></div>
   <label class="note" style="display:block;margin:4px 0"><input type="checkbox" id="chAll"> Show all strips on the map and nearest list (unverified, no frequency)</label>
@@ -582,7 +608,7 @@
 
 <!-- ================= GPS FAILURE CHECK ================= -->
 <div id="vCheck">
-  <h2>GPS problem: check these 3 things</h2>
+  <h2>GPS problem: check these 4 things</h2>
   <div class="note" style="margin:0 0 6px">Tap a circle to tick or un-tick it.</div>
   <div class="ck" id="ckA"><div class="ct"><b id="ckAm">○</b> 1 · Hold the phone FLAT, top pointing exactly forward</div><div class="note" id="ckAt"></div><button id="ckAcomp" class="sec" style="display:none">Enable compass</button></div>
   <div class="ck" id="ckB"><div class="ct"><b id="ckBm">○</b> 2 · Speed you are flying</div>
@@ -590,6 +616,10 @@
     <div class="note" id="ckBt"></div><div class="two"><button id="ckBok" class="sec">Speed is right</button><button id="ckCruise" class="sec">Use cruise IAS</button></div></div>
   <div class="ck" id="ckC"><div class="ct"><b id="ckCm">○</b> 3 · Wind being used</div><div id="ckW">–</div><div class="note" id="ckCt"></div>
     <div class="two"><button id="ckCok" class="sec">Wind is reasonable</button><button id="ckCcalm" class="sec">Assume calm</button></div></div>
+  <div class="ck" id="ckD"><div class="ct"><b id="ckDm">○</b> 4 · Airspace and terrain</div>
+    <div id="ckDw" style="font-size:18px;font-weight:800;margin:6px 0">No airspace or terrain avoidance guidance or advice will be given.</div>
+    <div class="note">You alone must keep clear of controlled airspace, restricted and danger areas, and terrain. This app only helps you steer towards an airfield.</div>
+    <div class="two"><button id="ckDok" class="sec" style="grid-column:1/-1">I understand</button></div></div>
   <button id="ckNext" class="primary">Next: confirm destination or choose a diversion ▸</button>
 </div>
 

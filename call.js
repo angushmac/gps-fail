@@ -49,7 +49,8 @@ function callValues(now) {
   const a = GD.good || (l ? { lat: l.lat, lon: l.lon, at: l.at, alt: l.alt } : null);
   if (a) {
     const ll = ddmShort(a.lat, a.lon);
-    const near = FIELDS.length ? nearestFields(a, 20000, 1)[0] : null;
+    let near = null;                 // only a real ICAO-coded airfield (four letters, e.g. EGHA) is used as the reference place
+    for (const f of FIELDS) { if (f.m || !/^[A-Z]{4}$/.test(String(f.id || ''))) continue; const d = distBrg(a.lat, a.lon, f.lat, f.lon); if (!near || d.nm < near.nm) near = { f, nm: d.nm }; }
     let rel = '';
     if (near) {
       const r = distBrg(near.f.lat, near.f.lon, a.lat, a.lon);

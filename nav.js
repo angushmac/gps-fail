@@ -42,6 +42,17 @@ const okMhz = s => /^\d{3}\.\d{2,3}$/.test(s) && +s >= 108 && +s < 137;
 const WIND_MAX_KT = 40;             // nobody flies a microlight in more than this: a larger estimate is treated as an error
 const WIND_MIN_KT = 43.5;           // below about 50 mph ground speed: not flying, so no wind estimate
 const MAP_STEPS = [2, 5, 10, 25, 50, 100, 150];
+const ZMIN = 2, ZMAX = 150;
+const zToR = v => ZMIN * Math.pow(ZMAX / ZMIN, v / 1000), rToZ = r => 1000 * Math.log(Math.max(ZMIN, Math.min(ZMAX, r)) / ZMIN) / Math.log(ZMAX / ZMIN);
+// Chooser zoom: at the first (fitted) zoom the nearest airfields all show. As you zoom out the near ones fade to small dots and lose their
+// labels, and the ones around the edge of the ring take over the labels (at most 10 labelled, and the list below follows them).
+function zoomSet(ref, R) {
+  const all = nearestFields(ref, R, 150), R0 = NAV.R0 || R, z = Math.max(0, Math.min(1, (R - R0) / R0));
+  all.forEach(r => { r.a = 1 - z * (1 - Math.max(0.18, Math.min(1, (r.nm / R) / 0.55))); });
+  const lab = all.filter(r => r.a >= 0.6).slice(0, 10);
+  lab.forEach((r, i) => { r.n = i + 1; });
+  return { all, lab };
+}
 const MPHK = 1.15078, mphOf = k => Math.round(k * MPHK);
 const ktm = k => `${Math.round(k)}\u00a0kt (${mphOf(k)}\u00a0mph)`;
 const WIND_BAND_M = 244;            // only use samples within ~800 ft of current altitude
@@ -258,8 +269,13 @@ function renderDiv(now) {
   hdr.textContent = ref.est
     ? `From estimated position (dead reckoning, rough ±${ref.unc.toFixed(1)} nm after ${ageStr(ref.dt)})`
     : `From last fix${ref.dt > 5 ? ' (' + ageStr(ref.dt) + ' old)' : ''}`;
-  const rows = nearestFields(ref, cfg.divRadius, document.body.classList.contains('chooser') ? 10 : Math.min(10, Math.max(1, Math.round(cfg.divCount) || 5)));
-  if (!rows.length) { setNote(`<div class="note">No airfields within ${cfg.divRadius} nm.</div>`); return; }
+  let rows = nearestFields(ref, cfg.divRadius, document.body.classList.contains('chooser') ? 10 : Math.min(10, Math.max(1, Math.round(cfg.divCount) || 5)));
+  let mapRows = rows;
+  if (document.body.classList.contains('chooser')) {
+    const Rz = NAV.chooseR != null ? NAV.chooseR : (parseFloat(cfg.mapRange) || NAV.lastR || 25), zs = zoomSet(ref, Rz);
+    mapRows = zs.all; rows = zs.lab;
+  }
+  if (!rows.length && !mapRows.length) { setNote(`<div class="note">No airfields within ${cfg.divRadius} nm.</div>`); return; }
   const altFt = S.last && S.last.alt != null ? S.last.alt * FT : null;
   const sb = speedBasis(altFt), tas = sb.tas;
   const w = sb.src === 'measured' ? null : NAV.wind;   // measured ground speed already includes the wind
@@ -270,9 +286,9 @@ function renderDiv(now) {
   const sig = keys.join('|');
   if (list.dataset.sig !== sig) {
     list.innerHTML = rows.map((r, i) => `<div class="dv" data-key="${keys[i]}">` +
-      `<div class="dh"><span class="dn"></span>. <b class="di"></b> <span class="dnm"></span></div>` +
-      `<div class="dd"><span class="d1"></span> nm · bearing <span class="d2"></span>°T · <b>heading <span class="d3"></span></b> · ~<span class="d4"></span> min<span class="d5"></span><b class="d6"></b></div>` +
-      `<div class="gobtn">Go to</div></div>`).join('') + '<div class="note" data-foot></div>';
+      `<div class="dl"><div class="dh"><span class="dn"></span>. <b class="di"></b> <span class="dnm"></span></div>` +
+      `<div class="dd"><span class="d1"></span> nm · <span class="d2"></span>°T · <b>heading <span class="d3"></span></b> · ~<span class="d4"></span> min<span class="d5"></span><b class="d6"></b></div></div>` +
+      `<div class="gobtn">Go</div></div>`).join('') + '<div class="note" data-foot></div>';
     list.dataset.sig = sig;
   }
   const els = list.querySelectorAll('.dv');
@@ -290,13 +306,13 @@ function renderDiv(now) {
     put(el, '.d4', String(Math.max(1, Math.round(mins))));
     put(el, '.d5', (r.f.e != null && r.f.e !== '' ? ` · elev ${r.f.e} ft` : '') + (r.f.ppr ? ' · PPR' : '') + (trustTag(r.f) ? ' · ' + trustTag(r.f) : ''));
     put(el, '.d6', frsLine(r.f));
-    put(el, '.gobtn', sel ? 'Going here: tap to keep' : 'Go to ' + afName(r.f));
+    put(el, '.gobtn', sel ? 'Going ✓' : 'Go');
   });
   list.querySelector('[data-foot]').textContent = w
       ? `Wind used: ${p3(w.from)}° / ${ktm(w.spd)} (${w.conf}${S.level >= 2 ? ', frozen, ' + ageStr((now - w.at) / 1000) + ' old' : ''}) · ${sb.src === 'set' ? 'set TAS' : 'TAS'} ${ktm(tas)}`
       : sb.src === 'measured' ? `Speed used: ${ktm(tas)} measured ground speed; wind not used`
       : `No wind estimate: calm assumed · ${sb.src === 'set' ? 'set TAS' : 'TAS'} ${ktm(tas)}`;
-  drawDivMap(ref, rows, now);
+  drawDivMap(ref, mapRows, now);
 }
 
 function renderWind(now) {
@@ -571,6 +587,7 @@ function buildField(n, id, latS, lonS, et, frS) {
   }
   const fr = String(frS || '').trim().replace(',', '.').replace(/\s*MHz$/i, '');
   if (fr !== '' && !/^\d{2,3}(\.\d{1,3})?$/.test(fr)) return { err: 'Frequency should look like 122.455 (or leave it blank).' };
+  if (fr !== '' && (parseFloat(fr) < 118 || parseFloat(fr) > 137)) return { err: 'Aircraft radio frequencies are 118.000 to 137.000 MHz: check the number (or leave it blank).' };
   return { f: { n, id, lat, lon, e, fr, m: 1 } };
 }
 function addField() {
@@ -696,7 +713,11 @@ function drawDivMap(ref, rows, now) {
   const sel = NAV.chooseR != null ? NAV.chooseR : parseFloat(cfg.mapRange);   // chooser: zoom to fit the nearest candidates
   const far = rows.length ? Math.max(...rows.map(r => r.nm)) : 10;
   const R = !isNaN(sel) ? sel : niceRange(far * 1.12);
-  NAV.lastR = R; $('mapRng').textContent = fmtNm(R) + ' nm';
+  NAV.lastR = R; $('mapRng').textContent = fmtNm(Math.round(R * 10) / 10) + ' nm';
+  if (document.body.classList.contains('chooser')) {
+    $('chZoomTx').textContent = (R >= 10 ? Math.round(R) : Math.round(R * 10) / 10) + ' nm';
+    if (document.activeElement !== $('chZoom')) $('chZoom').value = Math.round(rToZ(R));
+  }
   $('mapIn').disabled = R <= MAP_STEPS[0]; $('mapOut').disabled = R >= MAP_STEPS[MAP_STEPS.length - 1];
   const thumb = Math.min(w, h) < 150;
   const cx = w / 2, cy = h / 2, rr = Math.min(w, h) / 2 - (thumb ? 4 : 26), k = rr / R;
@@ -805,9 +826,13 @@ function drawDivMap(ref, rows, now) {
       g.strokeStyle = isTg ? 'rgba(124,252,154,.85)' : 'rgba(255,209,102,.55)'; g.lineWidth = isTg ? 2 : 1.5; g.setLineDash([5, 4]);
       g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
     }
-    g.fillStyle = col; g.beginPath(); g.arc(x, y, isTg ? 7 : 5, 0, 2 * Math.PI); g.fill();
+    const fa = isTg || r.a == null ? 1 : r.a, faint = !isTg && fa < 0.6;
+    g.globalAlpha = faint ? Math.max(0.3, fa) : 1;
+    g.fillStyle = col; g.beginPath(); g.arc(x, y, isTg ? 7 : faint ? 3 : 5, 0, 2 * Math.PI); g.fill();
+    g.globalAlpha = 1;
+    if (faint && !thumb) { NAV.hits.push({ f: r.f, x, y, l: x, t: y, r: x, b: y }); if (NAV.pickF && r.f.lat === NAV.pickF.lat && r.f.lon === NAV.pickF.lon) { g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 10, 0, 2 * Math.PI); g.stroke(); } return; }
     if (isTg) { g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 11, 0, 2 * Math.PI); g.stroke(); }
-    const t = thumb ? '' : `${isTg ? 'GO' : i + 1} ${afMap(r.f)} ${r.nm.toFixed(0)}nm`;
+    const t = thumb ? '' : `${isTg ? 'GO' : (r.n || i + 1)} ${afMap(r.f)} ${r.nm.toFixed(0)}nm`;
     const tw = g.measureText(t).width;
     const cands = [[x + 8, y - 7], [x - 8 - tw, y - 7], [x - tw / 2, y - 24], [x - tw / 2, y + 9],
       [x + 10, y + 8], [x - 10 - tw, y + 8], [x + 10, y - 22], [x - 10 - tw, y - 22],
@@ -887,6 +912,11 @@ function showLossWarn() {}
 $('lwOk').addEventListener('click', () => { $('lossWarn').style.display = 'none'; });
 
 function zoomMap(dir) {
+  if (document.body.classList.contains('chooser')) {
+    const cur = NAV.chooseR != null ? NAV.chooseR : (NAV.lastR || 10);
+    NAV.chooseR = dir > 0 ? (MAP_STEPS.find(s => s > cur + 0.01) || ZMAX) : ([...MAP_STEPS].reverse().find(s => s < cur - 0.01) || ZMIN);
+    navRender(); return;
+  }
   NAV.chooseR = null;                      // a manual zoom overrides the automatic fit
   let cur = parseFloat(cfg.mapRange);
   if (isNaN(cur)) cur = MAP_STEPS.reduce((b, s) => Math.abs(s - NAV.lastR) < Math.abs(b - NAV.lastR) ? s : b, 25);
