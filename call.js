@@ -85,7 +85,7 @@ function setLive() {
     else { if (el.textContent !== txt || el.dataset.h) { el.textContent = txt; el.dataset.h = ''; } }
     el.classList.toggle('ph', empty);
   });
-  const tf = v.tf, fq = tf ? ff(tf) : '';
+  const tf = v.tf, fq = tf ? ffs(tf) : '';
   const fl = `Emergency frequency 121.500` + (tf ? ` · ${tf.n}: ${fq ? fq + ' MHz' : 'no frequency stored (add it under Airfields)'}` : '');
   $('cFreq').textContent = fl;
   // big frequency buttons above the map

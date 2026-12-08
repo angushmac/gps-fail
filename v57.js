@@ -274,7 +274,7 @@ function preItems() {
   const au = Object.keys(DATASETS).filter(n => /^Auto /.test(n)).map(n => DATASETS[n].imported || 0), last = au.length ? Math.max(...au) : 0, ad = last ? (Date.now() - last) / 86400000 : null;
   add(last ? ad < 28 : false, 'Airfield data update', last ? `${Math.round(ad)} day${Math.round(ad) === 1 ? '' : 's'} ago` : 'never updated: press Update airfield data when you have a connection', 'updCard');
   const nf = FIELDS.length, withF = FIELDS.filter(f => (f.frs && f.frs.length) || ff(f)).length;
-  add(nf > 0, 'Airfields', nf ? `${nf} stored, ${withF} with a frequency` : 'none loaded: import a file', 'detFld');
+  add(nf > 0, 'Airfields', nf ? `${nf} stored, ${withF} with a frequency` : 'none loaded: press Update airfield data (needs a data connection)', nf ? 'detFld' : 'updCard');
   Object.keys(DATASETS).forEach(n => { const st = dsStatus(DATASETS[n]); add(!st.warn, 'Dataset ' + n, st.txt, 'detFld'); });
   add(standalone, 'Installed to Home Screen', standalone ? 'yes' : 'no: Safari may delete stored data after about 7 days unused, and the screen may sleep', '');
   add(PRE.persisted === true ? true : PRE.persisted === false ? false : null, 'Data protected from clean-up', PRE.persisted === true ? 'yes' : 'not confirmed: ask in Data, storage & backup', 'detData');
@@ -343,7 +343,7 @@ $('updUrl').value = dataUrl();
 $('updUrl').addEventListener('change', () => { try { const v = $('updUrl').value.trim(); if (v) localStorage.setItem('gpswatch.dataUrl', v); else { localStorage.removeItem('gpswatch.dataUrl'); $('updUrl').value = DATA_URL_DEFAULT; } } catch (e) {} });
 function updStatus() {
   const k = Object.keys(DATASETS).filter(n => /^Auto /.test(n));
-  $('updStatus').textContent = k.length ? k.map(n => { const d = DATASETS[n]; return `${n}: AIRAC ${d.airac || '?'}, ${d.count} airfields, updated ${new Date(d.imported).toLocaleDateString()}`; }).join(' · ') + ` · ${FIELDS.length} airfields stored, about ${Math.round(JSON.stringify(FIELDS).length / 1024)} KB` : 'Not updated yet. Press the button below with a data connection.';
+  $('updStatus').textContent = k.length ? k.map(n => { const d = DATASETS[n]; return `${n}: build cycle ${d.airac || '?'}, ${d.count} airfields, updated ${new Date(d.imported).toLocaleDateString()}`; }).join(' · ') + ` · ${FIELDS.length} airfields stored, about ${Math.round(JSON.stringify(FIELDS).length / 1024)} KB` : 'Not updated yet. Press the button below with a data connection.';
 }
 const aroundKey = 'gpswatch.around';
 try { $('updAround').value = localStorage.getItem(aroundKey) || ''; } catch (e) {}
@@ -398,7 +398,8 @@ async function updateData() {
     }
     saveDatasets();
     const ok = saveFields();
-    info.textContent = (ok ? `Done: ${updated} updated, ${added} added, ${kept} of yours left as they were.` : 'Downloaded, but this browser would not store it all.') + (bad ? ` ${bad} invalid value(s) ignored.` : '') + ' Nothing was deleted.';
+    const where = pts.map(p => p.lat.toFixed(2) + ', ' + p.lon.toFixed(2)).join('; ');
+    info.textContent = (ok ? (added + updated ? `Done: ${updated} updated, ${added} added, ${kept} of yours left as they were. ${FIELDS.length} airfields are now stored.` : `Downloaded ${want.map(x => x.country).join(' and ')}, but no airfields lie within range of ${where} (200 nm of your start and destination, 100 nm of extra places). ${FIELDS.length} airfields are stored.`) : 'Downloaded, but this browser would not store it all.') + (bad ? ` ${bad} invalid value(s) ignored.` : '') + ' Nothing was deleted.';
     updStatus(); allRender(); navRender(); preSig = ''; preRender();
   } catch (e) { info.textContent = 'Update failed: ' + e.message; }
   finally { btn.disabled = false; }

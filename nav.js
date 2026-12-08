@@ -28,9 +28,19 @@ const sortFreqs = frs => frs.sort((x, y) => frank(x.t) - frank(y.t));
 const primaryFreq = frs => { const a = frs.filter(x => x.t !== 'ATIS').sort((x, y) => frank(x.t) - frank(y.t)); return a.length ? a[0].f : (frs.length ? frs[0].f : ''); };
 function freqList(f) {
   const frs = f && f.frs && f.frs.length ? f.frs : (ff(f) ? [{ t: '', f: ff(f) }] : []);
-  return frs.slice().sort((x, y) => frank(x.t) - frank(y.t));
+  return frs.map(x => ({ t: x.t, f: x.f, c: x.c, ver: !!(f && f.vd) })).sort((x, y) => frank(x.t) - frank(y.t));
 }
-const fq = a => a.map(x => (x.t ? x.t + ' ' : '') + x.f).join(' · ');
+// 8.33 kHz channel names: an old 25 kHz frequency (…00, …25, …50, …75) is named five kHz higher (123.450 -> 123.455).
+// Shown that way with a "?" because it was converted, not read from the AIP. 121.500 never changes; verified entries are shown as given.
+function showF(raw, c, ver) {
+  raw = String(raw || '').trim(); if (!raw) return '';
+  if (c) return raw + '?';
+  const k = Math.round(parseFloat(raw) * 1000);
+  if (ver || isNaN(k) || k === 121500 || k % 25 !== 0) return raw;
+  return ((k + 5) / 1000).toFixed(3) + '?';
+}
+const ffs = f => { if (!f) return ''; const p = ff(f), it = f.frs && f.frs.find(x => x.f === p); return showF(p, it && it.c, !!f.vd); };
+const fq = a => a.map(x => (x.t ? x.t + ' ' : '') + showF(x.f, x.c, x.ver)).join(' · ');
 const frsLine = f => {
   if (!f) return '';
   const l = freqList(f).filter(x => x.t !== 'ATIS').slice(0, 3);
@@ -367,12 +377,12 @@ function undoImport() {
     fieldInfo('Last import undone.');
   } catch (e) { fieldInfo('Nothing to undo.'); }
 }
-// age and validity of a loaded dataset (AIRAC cycles run 28 days)
+// age and validity of a loaded dataset
 function dsStatus(d) {
   const now = Date.now(), DAY = 86400000;
   const to = Date.parse(d.to), from = Date.parse(d.from);
   if (!isNaN(to) && now > to + DAY) return { warn: true, txt: 'EXPIRED: get an updated file' };
-  if (!isNaN(from) && now - from > 28 * DAY) return { warn: true, txt: `older than 28 days (one AIRAC cycle): check for an update` };
+  if (!isNaN(from) && now - from > 28 * DAY) return { warn: true, txt: `built more than 28 days ago: check for an update` };
   return { warn: false, txt: !isNaN(from) || !isNaN(to) ? 'in date' : 'no validity dates in file' };
 }
 function renderDatasets() {
@@ -380,7 +390,7 @@ function renderDatasets() {
   const names = Object.keys(DATASETS);
   el.innerHTML = names.map(n => {
     const d = DATASETS[n], st = dsStatus(d);
-    return `<div class="dsl${st.warn ? ' warn' : ''}"><b>${esc(n)}</b> · ${d.count} airfields${d.airac ? ' · AIRAC ' + esc(d.airac) : ''}${d.from ? ' · from ' + esc(d.from) : ''}${d.to ? ' to ' + esc(d.to) : ''} · ${esc(st.txt)}${d.source ? '<br>source: ' + esc(d.source) : ''}</div>`;
+    return `<div class="dsl${st.warn ? ' warn' : ''}"><b>${esc(n)}</b> · ${d.count} airfields${d.airac ? ' · build cycle ' + esc(d.airac) : ''}${d.from ? ' · from ' + esc(d.from) : ''}${d.to ? ' to ' + esc(d.to) : ''} · ${esc(st.txt)}${d.source ? '<br>source: ' + esc(d.source) : ''}</div>`;
   }).join('');
   let has = false; try { has = !!localStorage.getItem(UNDO_KEY); } catch (e) {}
   $('fUndo').style.display = has ? '' : 'none';
@@ -433,7 +443,12 @@ function parseDatasetJSON(o) {
 function parseFieldText(text, countries) {
   const out = []; let total = 0;
   const t = text.trim();
-  if (t[0] === '{') return parseDatasetJSON(JSON.parse(t));
+  if (t[0] === '<') throw new Error('this looks like a web page, not a data file. Use "Update airfield data" above, or save the raw .json file to Files and choose that');
+  if (t[0] === '{') {
+    const o = JSON.parse(t);
+    if (o && /index/i.test(String(o.schema || ''))) throw new Error('this is the list of data files (index.json), not airfields. Use "Update airfield data" above, or choose an airfields-XX.json file');
+    return parseDatasetJSON(o);
+  }
   if (t[0] === '[') {
     const arr = JSON.parse(t);
     for (const o of arr) {
@@ -617,7 +632,7 @@ function renderFieldList() {
   el.innerHTML = rows.map(f => {
     const i = FIELDS.indexOf(f);
     return `<div class="tk"><div class="tn">${esc(f.id ? f.id + ' · ' : '')}${esc(f.n)}${f.m ? ' <span class="note">(added or edited by you)</span>' : ''}</div>` +
-      `<div class="td">${f.lat.toFixed(4)}, ${f.lon.toFixed(4)}${f.e !== '' && f.e != null ? ' · elev ' + esc(f.e) + ' ft' : ''}${ff(f) ? ' · ' + esc(ff(f)) + ' MHz' : ''}</div>` +
+      `<div class="td">${f.lat.toFixed(4)}, ${f.lon.toFixed(4)}${f.e !== '' && f.e != null ? ' · elev ' + esc(f.e) + ' ft' : ''}${ff(f) ? ' · ' + esc(ffs(f)) + ' MHz' : ''}</div>` +
       `<div class="tb"><button class="sec mini" data-act="edit" data-i="${i}">Edit</button>` +
       `<button class="sec mini stop" data-act="del" data-i="${i}">Delete</button></div></div>`;
   }).join('') + (total > rows.length ? `<div class="note">Showing ${rows.length} of ${total}. Type more of the name to narrow it down.</div>` : '');
